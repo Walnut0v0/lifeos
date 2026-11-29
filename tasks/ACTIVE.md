@@ -1,3 +1,9 @@
+# 当前最高优先级 — P0 专注管控失效专项
+
+立即执行 [ENFORCEMENT_REGRESSION.md](ENFORCEMENT_REGRESSION.md)。先经授权保存本机脱敏现场，再复现、定位、修复及真机回归。优先于 UI Stage3；保留此前任务记录、已有功能和用户退出控制。正常小版本迭代不受限制。未确认根因前不宣称已修复。
+
+---
+
 # 当前任务 — A自然简约正式界面与后台修复
 
 分支：ui-redesign，基于 phase05-google-sheets @ 5f500e6641b0029a34b2d11e524ae352b0656051。
