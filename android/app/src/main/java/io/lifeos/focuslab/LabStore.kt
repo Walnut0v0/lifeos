@@ -15,8 +15,14 @@ class LabStore(val context: Context) {
         set(value) {
             AppRules(context).replaceEffectiveSet(value)
         }
+    val lastStopCode: String get() = prefs.getString("last_stop_code", "UNKNOWN") ?: "UNKNOWN"
     val managedApps: Set<String> get() = prefs.getStringSet("managed_apps", emptySet())!!.toSet()
     val blockedApps: Set<String> get() = (if (isWhitelistSession) managedApps - whitelist else targets).filterNot { IntegrationHooks.allows(context, it) }.toSet()
+    fun updateManagedApps(value: Set<String>) {
+        if (value == managedApps) return
+        check(prefs.edit().putStringSet("managed_apps", value).commit())
+        log("MANAGED_SNAPSHOT_UPDATED")
+    }
     fun remainingMillis(): Long = session()?.let { if (it.manual) it.elapsedEnd - SystemClock.elapsedRealtime() else it.end - System.currentTimeMillis() }?.coerceAtLeast(0) ?: 0
     fun startWhitelist(duration: Long, managedSnapshot: Set<String>? = null, appSnapshot: List<LabApp>? = null) {
         require(duration in 1000..FocusPolicy.MAX_DURATION)
@@ -83,6 +89,7 @@ class LabStore(val context: Context) {
     }
     fun stop(code: String = "USER_STOP") {
         val wasPlanned = try { JSONObject(prefs.getString("session", "{}") ?: "{}").optBoolean("planned", false) } catch (_: Exception) { false }
+        if (prefs.contains("session")) prefs.edit().putString("last_stop_code", code).putLong("last_stop_at", System.currentTimeMillis()).commit()
         IntegrationHooks.stopping(context, code, wasPlanned)
         ForegroundProbe.enabledUntilElapsed = 0L
         // Armed automatic execution observes one current package across task boundaries.
@@ -132,6 +139,8 @@ class LabStore(val context: Context) {
         .put("allowed_category_count", AppRules(context).allowedCategories.size)
         .put("whitelist_session", isWhitelistSession).put("whitelist_count", whitelist.size)
         .put("managed_count", managedApps.size).put("remaining_ms", remainingMillis())
+        .put("last_stop_code", prefs.getString("last_stop_code", "UNKNOWN"))
+        .put("decision", EnforcementHealth.reason).put("health", EnforcementHealth.state(phase() == Phase.ACTIVE, FocusAccessibilityService.live != null && usageGranted(context)))
         .put("api", Build.VERSION.SDK_INT).put("manufacturer", Build.MANUFACTURER)
         .put("android_release", Build.VERSION.RELEASE).put("mode", if (isWhitelistSession) "WHITELIST" else mode)
         .put("target_aliases", JSONArray(targets.indices.map { "TEST_APP_${it + 1}" }))

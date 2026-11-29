@@ -70,7 +70,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             val raw = client.fetchPlan()
             if (isStopped) return Result.success()
             val changed = plans.accept(raw, credentials)
-            if (changed || plans.prefs.getStringSet("prepared_managed", null) == null) PlanRuntime.prepare(context)
+            PlanRuntime.prepare(context) // Same revision may still have newly installed/uninstalled apps.
             plans.prefs.edit().putLong("last_sync", System.currentTimeMillis()).putString("sync_status", "已同步").commit()
             PlanRuntime.reconcile(context, true)
             if (plans.prefs.getBoolean("usage_enabled", false) && plans.prefs.getBoolean("usage_upload", false)) {

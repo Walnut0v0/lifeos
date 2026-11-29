@@ -10,6 +10,25 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "enforcement_snapshot" -> {
+                    resultData = try {
+                        val json = org.json.JSONObject().put("phase", store.phase().name)
+                            .put("planned", store.session()?.planned == true).put("last_stop", store.lastStopCode)
+                            .put("connected", FocusAccessibilityService.live != null)
+                            .put("accessibility_enabled", FocusPermissions.accessibilityEnabled(context))
+                            .put("usage", usageGranted(context)).put("exact", store.exact())
+                            .put("managed_count", store.managedApps.size).put("allow_count", store.whitelist.size)
+                            .put("block_count", store.blockedApps.size)
+                            .put("assist_enabled", android.os.SystemClock.elapsedRealtime() < ForegroundProbe.enabledUntilElapsed)
+                            .put("health", EnforcementHealth.state(store.phase() == Phase.ACTIVE, FocusAccessibilityService.live != null && usageGranted(context)))
+                            .put("reason", EnforcementHealth.reason)
+                        val aliases = store.targets.mapIndexed { i, pkg -> org.json.JSONObject()
+                            .put("alias", "TEST_APP_" + (i + 1)).put("managed", pkg in store.managedApps)
+                            .put("allowed", pkg in store.whitelist).put("blocked", pkg in store.blockedApps)
+                            .put("protected", AppCatalog(context).protected(pkg)) }
+                        json.put("targets", org.json.JSONArray(aliases)).toString()
+                    } catch (_: Exception) { "DIAGNOSTIC_UNAVAILABLE" }
+                }
                 "ui_order_self_test" -> {
                     // Fixed invented labels only: no app inventory, settings or schedule mutations.
                     val names = listOf("微信", "Zoom", "百度", "支付宝", "移动交通大学", "哈啰", "相机", "知乎", "爱读书", "Bing")

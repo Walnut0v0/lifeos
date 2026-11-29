@@ -111,6 +111,7 @@ class FocusAccessibilityService : AccessibilityService() {
         if (phase != Phase.ACTIVE) clearOverlay("计时已结束或测试已停止")
         else if (!unlocked()) clearOverlay("手机已锁屏或屏幕已关闭，已让出画面")
         else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
+        EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && (observed !in store.blockedApps || overlay?.isAttachedToWindow == true))
         overlayRing?.refresh()
         if (exitAt > 0) {
             val wait = (exitAt - SystemClock.elapsedRealtime()).coerceAtLeast(0)
@@ -121,10 +122,17 @@ class FocusAccessibilityService : AccessibilityService() {
     private fun enforce(eventAt: Long?) {
         if (!store.isWhitelistSession && store.mode == "DETECT") { clearOverlay("当前模式只检测，不显示拦截画面"); return }
         val pkg = foreground
-        if (pkg == null) { clearOverlay("收到无法识别所属应用的窗口事件，已让出画面"); return }
-        if (!unlocked()) { clearOverlay("手机已锁屏或屏幕已关闭，已让出画面"); return }
-        if (store.phase() != Phase.ACTIVE) { clearOverlay("计时已结束或测试已停止"); return }
+        if (pkg == null) { EnforcementHealth.decision("UNKNOWN_WINDOW"); clearOverlay("收到无法识别所属应用的窗口事件，已让出画面"); return }
+        if (!unlocked()) { EnforcementHealth.decision("LOCKED_OR_SCREEN_OFF"); clearOverlay("手机已锁屏或屏幕已关闭，已让出画面"); return }
+        if (store.phase() != Phase.ACTIVE) { EnforcementHealth.decision("NO_ACTIVE_SESSION"); clearOverlay("计时已结束或测试已停止"); return }
         if (pkg !in store.blockedApps) {
+            EnforcementHealth.decision(when {
+                pkg == packageName -> "ALLOW_SELF"
+                AppCatalog(this).protected(pkg) -> "ALLOW_PROTECTED"
+                pkg in store.whitelist -> "ALLOW_WHITELIST"
+                IntegrationHooks.allows(this, pkg) -> "ALLOW_TEMPORARY"
+                else -> "ALLOW_UNMANAGED"
+            })
             val reason = when {
                 pkg == packageName -> "已返回 LifeOS 页面，覆盖层已撤下"
                 AppCatalog(this).protected(pkg) -> "收到系统或受保护应用窗口事件，已让出画面；计时仍继续"
@@ -132,7 +140,7 @@ class FocusAccessibilityService : AccessibilityService() {
             }
             clearOverlay(reason); return
         }
-        if (!FocusPolicy.shouldBlock(true, true, AppCatalog(this).protected(pkg), unlocked())) { clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
+        if (!FocusPolicy.shouldBlock(true, true, AppCatalog(this).protected(pkg), unlocked())) { EnforcementHealth.decision("TARGET_PROTECTED"); clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
         if (store.isWhitelistSession && !WhitelistPolicy.blocks(true, pkg in store.managedApps, pkg in store.whitelist, false, unlocked())) { clearOverlay("此应用可正常使用"); return }
         val now = SystemClock.elapsedRealtime()
         if (overlay != null) return
@@ -144,13 +152,15 @@ class FocusAccessibilityService : AccessibilityService() {
         while (recentActions.isNotEmpty() && now - recentActions.first() > 10_000) recentActions.removeFirst()
         if (recentActions.size >= 8) { store.stop("LOOP_GUARD_STOP"); return }
         recentActions.addLast(now); lastAction = now
+        EnforcementHealth.decision("BLOCK_ATTEMPT")
+        store.log("BLOCK_ATTEMPT")
         when (if (store.isWhitelistSession) "OVERLAY" else store.mode) {
             "HOME" -> {
                 val success = performGlobalAction(GLOBAL_ACTION_HOME)
                 store.log(if (success) "HOME_REQUEST_ACCEPTED" else "HOME_REQUEST_FAILED", eventAt?.let { SystemClock.uptimeMillis() - it })
                 if (!success) store.stop("HOME_FAIL_OPEN")
             }
-            "OVERLAY" -> { showOverlay(); store.log("OVERLAY_ATTACHED", eventAt?.let { SystemClock.uptimeMillis() - it }) }
+            "OVERLAY" -> { showOverlay(); EnforcementHealth.decision("OVERLAY_ATTACHED"); store.log("OVERLAY_ATTACHED", eventAt?.let { SystemClock.uptimeMillis() - it }) }
             "DETECT" -> Unit
             else -> store.stop("MODE_INVALID")
         }
@@ -245,6 +255,6 @@ class FocusAccessibilityService : AccessibilityService() {
         if (::store.isInitialized) store.stop("SERVICE_UNBOUND")
         shutdown(); return super.onUnbind(intent)
     }
-    private fun shutdown() { handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
+    private fun shutdown() { EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
     override fun onDestroy() { shutdown(); super.onDestroy() }
 }

@@ -41,10 +41,10 @@ object PlanRuntime {
             val session = store.session()
             val connected = FocusAccessibilityService.live != null && usageGranted(context) && plans.prefs.contains("prepared_managed")
             if (selected != null && connected) {
+                val managed = plans.prefs.getStringSet("prepared_managed", emptySet())!!.toSet()
                 if (session?.planned != true || session.start != selected.start || session.end != selected.end || store.phase() != Phase.ACTIVE) {
-                    val managed = plans.prefs.getStringSet("prepared_managed", emptySet())!!.toSet()
                     store.applyPlannedTask(selected, managed)
-                }
+                } else store.updateManagedApps(managed)
             } else if (session?.planned == true) store.stop(if (selected != null && !connected) "PLAN_PERMISSION_LOST" else "PLAN_BOUNDARY")
             val status = when {
                 !plans.armed -> "自动执行未启用"
@@ -77,7 +77,8 @@ object PlanRuntime {
             PlanStore(context).prefs.edit().putString("execution_status", "计划执行异常，已放行").apply()
         } finally { busy = false }
     }
-    fun prepare(context: Context) {
+    private val catalogLock = Any()
+    fun prepare(context: Context) = synchronized(catalogLock) {
         val catalog = AppCatalog(context)
         val apps = catalog.apps()
         AppRules(context).refresh(apps)

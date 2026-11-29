@@ -17,6 +17,14 @@ import androidx.compose.runtime.Composable
 import org.json.JSONObject
 
 object IntegrationHooks {
+    private val catalogExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private fun refreshCatalog(context: Context) {
+        val app = context.applicationContext
+        catalogExecutor.execute {
+            try { PlanRuntime.prepare(app); PlanRuntime.reconcile(app) }
+            catch (_: Exception) { LabStore(app).log("CATALOG_REFRESH_FAILED") }
+        }
+    }
     private var initialized = false
     @Synchronized private fun initialize(context: Context) {
         if (initialized) return
@@ -30,11 +38,21 @@ object IntegrationHooks {
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { SyncWork.request(app) }
         })
+        val packages = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { refreshCatalog(context) }
+        }
+        val packageFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED); addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(packages, packageFilter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(packages, packageFilter)
         SyncWork.schedule(app)
         initialized = true
     }
     fun resume(context: Context) {
         initialize(context)
+        refreshCatalog(context)
         PlanRuntime.reconcile(context, true)
         SyncWork.request(context, ChangeAccess.returned())
     }

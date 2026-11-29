@@ -128,9 +128,10 @@ class GoogleSheetsAdapter(private val context: Context, private val credentials:
         val plans = PlanStore(context)
         val task = ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task
         val current = LabStore(context)
-        val active = current.phase() == Phase.ACTIVE && FocusAccessibilityService.live != null
+        val health = EnforcementHealth.state(current.phase() == Phase.ACTIVE, FocusAccessibilityService.live != null && usageGranted(context))
         fun at(key: String): String = prefs.getLong(key, 0).takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() }.orEmpty()
-        val state = when { active -> "active"; plans.armed && task != null -> "degraded"; else -> "free" }
+        val explicitlyStopped = task != null && plans.prefs.getString("suppressed_task", "") == PlanRuntime.suppressedKey(task)
+        val state = if (current.phase() == Phase.ACTIVE) health else if (plans.armed && task != null && !explicitlyStopped) "degraded" else "free"
         val status = when { code == "UNPUBLISHED" -> "uninitialized"; code == "AUTH_REQUIRED" -> "auth_required"; code.isNotEmpty() -> "error"; else -> "ok" }
         val row = listOf(alias, BuildConfig.VERSION_NAME, Instant.now().toString(), at("last_sync"), plans.load()?.revision ?: 0L,
             task?.id ?: "", state, if (usageGranted(context)) "granted" else "denied", at("last_usage_upload"),
