@@ -24,13 +24,11 @@ class FocusAccessibilityService : AccessibilityService() {
     private var foregroundAt = 0L
     private var overlay: View? = null
     private var overlayRing: FocusRingView? = null
-    private var exitButton: Button? = null
-    private var exitCancelButton: Button? = null
-    private var exitAt = 0L
     private var overlayAt = 0L
     private var overlayWindowId = -1
     private var lastAction = 0L
     private var lastPhase = Phase.IDLE
+    private var lastPaused = false
     private val recentActions = ArrayDeque<Long>()
     private val tick = object : Runnable {
         override fun run() {
@@ -104,6 +102,11 @@ class FocusAccessibilityService : AccessibilityService() {
         val watch = IntegrationHooks.watchesForeground(this) || store.isWhitelistSession
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
+        val paused = store.paused
+        if (paused != lastPaused) {
+            lastPaused = paused
+            if (phase == Phase.ACTIVE && store.isWhitelistSession) store.notice()
+        }
         if (store.isWhitelistSession && phase == Phase.ACTIVE && !usageGranted(this)) { store.stop("WHITELIST_PERMISSION_LOST"); return }
         if (phase != lastPhase) {
             store.log(if (phase == Phase.ACTIVE) "STATE_ACTIVE" else "STATE_INACTIVE")
@@ -121,10 +124,6 @@ class FocusAccessibilityService : AccessibilityService() {
         else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
         EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && (observed !in store.blockedApps || overlay?.isAttachedToWindow == true))
         overlayRing?.refresh()
-        if (exitAt > 0) {
-            val wait = (exitAt - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-            exitButton?.text = if (wait > 0) "再等 ${(wait + 999) / 1000} 秒后可结束" else "确认结束专注"
-        }
         if (!store.isWhitelistSession && overlay != null && SystemClock.elapsedRealtime() - overlayAt > 10_000) store.stop("OVERLAY_SAFETY_TIMEOUT")
     }
     private fun enforce(eventAt: Long?) {
@@ -135,6 +134,7 @@ class FocusAccessibilityService : AccessibilityService() {
         if (store.phase() != Phase.ACTIVE) { EnforcementHealth.decision("NO_ACTIVE_SESSION"); clearOverlay("计时已结束或测试已停止"); return }
         if (pkg !in store.blockedApps) {
             EnforcementHealth.decision(when {
+                store.paused -> "ALLOW_PAUSE"
                 pkg == packageName -> "ALLOW_SELF"
                 AppCatalog(this).protected(pkg) -> "ALLOW_PROTECTED"
                 pkg in store.whitelist -> "ALLOW_WHITELIST"
@@ -201,14 +201,10 @@ class FocusAccessibilityService : AccessibilityService() {
                     try { startActivity(android.content.Intent(this@FocusAccessibilityService, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); clearOverlay("已返回计时主页") }
                     catch (_: Exception) { Toast.makeText(context, "请从通知或桌面打开 LifeOS", Toast.LENGTH_SHORT).show() }
                 } })
-                exitButton = Button(context).apply { text = "申请结束专注"; setOnClickListener {
-                    if (exitAt == 0L) { exitAt = SystemClock.elapsedRealtime() + 10_000; exitCancelButton?.visibility = View.VISIBLE }
-                    else if (SystemClock.elapsedRealtime() >= exitAt) store.stop("WHITELIST_CONFIRMED_EXIT")
-                } }
-                addView(exitButton)
-                exitCancelButton = Button(context).apply { text = "继续专注"; visibility = View.GONE; setOnClickListener { exitAt = 0; exitButton?.text = "申请结束专注"; visibility = View.GONE } }
-                addView(exitCancelButton)
-                addView(Button(context).apply { text = "遇到误拦截？应急解除"; setOnClickListener { store.stop("WHITELIST_EMERGENCY_STOP") } })
+                addView(Button(context).apply { text = "暂停 / 申请结束"; setOnClickListener {
+                    try { startActivity(android.content.Intent(this@FocusAccessibilityService, MainActivity::class.java).putExtra("request_exit", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); clearOverlay("已打开暂停与结束申请") }
+                    catch (_: Exception) { Toast.makeText(context, "请从通知或桌面打开 LifeOS", Toast.LENGTH_SHORT).show() }
+                } })
             } else {
                 addView(TextView(context).apply { text = "专注拦截测试\n\n覆盖层最多显示 10 秒，随后自动停止本次测试。"; textSize = 22f; setTextColor(Color.BLACK) })
                 addView(Button(context).apply { text = "返回桌面"; setOnClickListener { performGlobalAction(GLOBAL_ACTION_HOME); clearOverlay("已点击返回桌面，计时仍继续") } })
@@ -228,12 +224,12 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         }
         val content: View = if (whitelistMode) {
-            val emergency = layout.getChildAt(layout.childCount - 1)
-            layout.removeView(emergency)
+            val controls = layout.getChildAt(layout.childCount - 1)
+            layout.removeView(controls)
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(background)
                 addView(ScrollView(context).apply { isFillViewport = true; addView(layout) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-                addView(emergency, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
         } else ScrollView(this).apply { isFillViewport = true; addView(layout) }
         getSystemService(WindowManager::class.java).addView(content, params)
@@ -250,7 +246,6 @@ class FocusAccessibilityService : AccessibilityService() {
         overlay?.let { try { getSystemService(WindowManager::class.java).removeViewImmediate(it) } catch (_: Exception) { } }
         overlay = null
         overlayRing = null
-        exitButton = null; exitCancelButton = null; exitAt = 0
         overlayWindowId = -1
         if (::store.isInitialized) {
             store.overlayStatus = reason

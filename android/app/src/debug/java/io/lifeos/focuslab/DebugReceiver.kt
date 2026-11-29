@@ -10,6 +10,32 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "budget_storage_self_test" -> {
+                    val isolated = object : android.content.ContextWrapper(context) {
+                        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences =
+                            super.getSharedPreferences(if (name == "focus_budget") "budget_test_isolated" else name, mode)
+                    }
+                    val testPrefs = isolated.getSharedPreferences("focus_budget", Context.MODE_PRIVATE)
+                    testPrefs.edit().clear().commit()
+                    resultData = try {
+                        val budget = FocusBudget(isolated)
+                        check(budget.exitsRemaining() == 3)
+                        check(!budget.approveExit("short", "理".repeat(100)))
+                        val reason = "虚构理由".repeat(26)
+                        for (index in 1..3) check(FocusBudget(isolated).approveExit("receipt_" + index, reason))
+                        check(budget.exitsRemaining() == 0)
+                        check(budget.approveExit("receipt_1", reason))
+                        check(!budget.approveExit("receipt_4", reason))
+                        check(testPrefs.all.values.none { it == reason })
+                        check(budget.pause("invented_task", 1000))
+                        check(FocusBudget(isolated).pauseRemaining("invented_task") in 0..1000)
+                        budget.resume("invented_task")
+                        check(budget.pauseRemaining("invented_task") == 0L)
+                        "ISOLATED_PAUSE_AND_QUOTA_STORAGE_PASSED"
+                    } catch (_: Exception) { "ISOLATED_PAUSE_AND_QUOTA_STORAGE_FAILED" }
+                    finally { testPrefs.edit().clear().commit() }
+                }
+                "presentation_snapshot" -> { resultData = runCatching { MainActivity.presentationRef.get()?.presentationSnapshot() ?: "ACTIVITY_NOT_PRESENT" }.getOrDefault("PRESENTATION_UNAVAILABLE") }
                 "unknown_package_self_test" -> {
                     resultData = try { if (AppCatalog(context).protected("io.lifeos.invalid.test.window")) "UNKNOWN_WINDOW_RELEASE_PASSED" else "UNKNOWN_WINDOW_RELEASE_FAILED" }
                     catch (_: Exception) { "UNKNOWN_WINDOW_RELEASE_FAILED" }
@@ -17,6 +43,8 @@ class DebugReceiver : BroadcastReceiver() {
                 "enforcement_snapshot" -> {
                     resultData = try {
                         val json = org.json.JSONObject().put("phase", store.phase().name)
+                            .put("paused", store.paused).put("pause_remaining_ms", FocusBudget(context).pauseRemaining(store.focusKey))
+                            .put("pause_allowance_ms", FocusBudget(context).remaining(store.focusKey)).put("reason_exits_remaining", FocusBudget(context).exitsRemaining())
                             .put("planned", store.session()?.planned == true).put("last_stop", store.lastStopCode)
                             .put("connected", FocusAccessibilityService.live != null)
                             .put("accessibility_enabled", FocusPermissions.accessibilityEnabled(context))

@@ -47,3 +47,8 @@ ScheduleEngine/Codec为纯绝对时间规则与完整快照校验；PlanStore At
 
 ## v0.4.2重连与暂停原因
 绝对计划的执行就绪状态和用户暂停决定分开。PLAN_PERMISSION_LOST、WHITELIST_PERMISSION_LOST、SERVICE_UNBOUND只停止当前管控并放行，不将整段任务记录成用户解除；已有自动执行许可且服务/使用访问真实恢复后，按原绝对起止重新执行，不延长截止时间。用户确认结束、应急结束、USER_STOP和执行故障继续抑制本段自动重启。PlanStopPolicy为两变体共享纯逻辑并有回归测试。
+
+## v0.4.6 暂停预算与退出配额
+FocusBudgetPolicy/PauseState为纯逻辑；FocusBudget在独立私有SharedPreferences保存当前任务键、已用/预留暂停、单调钟起点/启动编号、自然月计数及退出回执，不保存理由正文。预留额度让截止时间一次更新，提前继续结算实际耗时，避免每个tick重建会话；重启结束临时暂停并计入预留额度。
+EffectiveSchedule从不可变云端快照派生本地时段，顺延焦点任务并封顶下一任务起点、有效期和24小时上限；原始计划版本与云端时段不回写。PlanRuntime、今日时间轴、GPT申请上下文与同步状态采用有效时段。手动会话保持elapsedRealtime并记录有限pauseExtension。
+FocusExitDialog统一暂停、GPT及理由结束，所有生产专注直接退出按钮移除；锁屏精简页先交系统解锁。按会话随机token防止对话框跨任务误扣，配额先同步提交幂等回执再停止；按有效时段抑制理由结束后的本段重启。旧Lab调试短测仍可停止。断开同步清凭证与上传，不清有效缓存/自动执行许可。

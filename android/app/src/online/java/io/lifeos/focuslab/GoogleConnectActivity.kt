@@ -37,6 +37,7 @@ class GoogleConnectActivity : ComponentActivity() {
         } } } }
     }
     private fun authorize() {
+        if (LabStore(this).phase() == Phase.ACTIVE) { message = "请在专注结束后更改连接；当前可继续同步已有安排。"; return }
         working = true
         PlanStore(this).prefs.edit().putString("google_check", "AUTH_STARTED").apply()
         Identity.getAuthorizationClient(this).authorize(GoogleAuthorization.request(true))
@@ -48,6 +49,7 @@ class GoogleConnectActivity : ComponentActivity() {
     private fun accept(result: AuthorizationResult) {
         lifecycleScope.launch {
             try {
+                if (LabStore(this@GoogleConnectActivity).phase() == Phase.ACTIVE) { message = "当前正在专注，未更改连接。"; return@launch }
                 GoogleAuthorization.savePicked(this@GoogleConnectActivity, result)
                 val initialized = withContext(Dispatchers.IO) {
                     val credentials = SyncConfig(this@GoogleConnectActivity).read() ?: error("AUTH_REQUIRED")

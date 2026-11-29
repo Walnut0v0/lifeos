@@ -43,6 +43,7 @@ class OnlineActivity : ComponentActivity() {
             val current = withContext(Dispatchers.IO) { SyncConfig(this@OnlineActivity).read() }
             if (current != credentials) { credentials = current; endpoint = current?.endpoint ?: "" }
         }
+        val focusActive = remember(revision) { LabStore(this@OnlineActivity).isWhitelistSession && LabStore(this@OnlineActivity).phase() == Phase.ACTIVE }
         PermissionPrompts(this@OnlineActivity, revision * 4, 0)
         fun setting(key: String, checked: Boolean) {
             val editor = plans.prefs.edit().putBoolean(key, checked)
@@ -61,8 +62,8 @@ class OnlineActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { finish() }) { Text("返回计时主页") }
             Text("在线计划", style = MaterialTheme.typography.headlineSmall)
-            Button(onClick = { startActivity(android.content.Intent(this@OnlineActivity, GoogleConnectActivity::class.java)) }) { Text("连接 Google 私有交换表") }
-            val plan = remember(revision) { plans.load() }
+            Button(enabled = !focusActive, onClick = { startActivity(android.content.Intent(this@OnlineActivity, GoogleConnectActivity::class.java)) }) { Text("连接 Google 私有交换表") }
+            val plan = remember(revision) { PlanRuntime.effectivePlan(this@OnlineActivity) }
             Text("版本 ${plan?.revision ?: 0} · ${plans.prefs.getString("execution_status", "尚未取得计划")}")
             Text(plans.prefs.getString("sync_status", "尚未连接私有数据源").orEmpty())
             val requestedRevision = plans.prefs.getLong("change_revision", -1)
@@ -75,12 +76,12 @@ class OnlineActivity : ComponentActivity() {
             }
             Row {
                 Checkbox(plans.armed, { checked -> scope.launch {
-                    try { withContext(Dispatchers.IO) { PlanRuntime.prepare(this@OnlineActivity) }; plans.armed = checked; PlanRuntime.reconcile(this@OnlineActivity, true); revision++ }
+                    try { withContext(Dispatchers.IO) { PlanRuntime.prepare(this@OnlineActivity) }; if (LabStore(this@OnlineActivity).phase() == Phase.ACTIVE) return@launch; plans.armed = checked; PlanRuntime.reconcile(this@OnlineActivity, true); revision++ }
                     catch (_: Exception) { message = "暂不能准备应用规则，自动执行未变更" }
-                } })
+                } }, enabled = !focusActive)
                 Text("按已缓存计划自动执行（无需手动开始）")
             }
-            Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。关闭此开关会解除计划管控。应急结束后，本段结束前不会自动重启。")
+            Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。专注期间连接配置与自动执行开关暂不可更改；可从专注页暂停或申请结束。理由结束后本段不会自动重启。")
             if (plans.prefs.getString("suppressed_task", "").orEmpty().isNotEmpty()) TextButton(onClick = {
                 plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit(); PlanRuntime.reconcile(this@OnlineActivity, true); revision++
             }) { Text("恢复本段计划执行") }
@@ -89,7 +90,8 @@ class OnlineActivity : ComponentActivity() {
             OutlinedTextField(endpoint, { endpoint = it }, label = { Text("私有 HTTPS 数据源") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(token, { token = it }, label = { Text(if (credentials != null) "新访问凭证（留空保留）" else "手机访问凭证") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
             Text("Google连接只授权你选中的私有表。下面的HTTPS地址与凭证用于其他受控交换服务，可留空。")
-            Button(onClick = {
+            Button(enabled = !focusActive, onClick = {
+                if (LabStore(this@OnlineActivity).phase() == Phase.ACTIVE) return@Button
                 try { SyncConfig(this@OnlineActivity).save(endpoint, token.ifEmpty { credentials?.token ?: "" }); credentials = SyncConfig(this@OnlineActivity).read(); token = ""; SyncWork.request(this@OnlineActivity, true); message = "已保存，正在同步" }
                 catch (_: Exception) { message = "请检查HTTPS地址和访问凭证" }
             }) { Text("保存连接并同步") }
@@ -141,7 +143,7 @@ class OnlineActivity : ComponentActivity() {
                 val result = withContext(Dispatchers.IO) { runCatching { require(current != null); SyncWorker.deleteRemote(current) } }
                 message = if (result.isSuccess) "已删除此交换服务中的统计，上传已关闭" else "未能确认云端删除，请检查连接后重试"
             } }) { Text("删除私有交换服务中的统计") }
-            TextButton(onClick = { plans.armed = false; PlanRuntime.reconcile(this@OnlineActivity, true); SyncConfig(this@OnlineActivity).clear(); credentials = null; token = ""; endpoint = ""; setting("usage_upload", false); message = "已断开同步，计划自动执行关闭" }) { Text("断开私有同步") }
+            TextButton(onClick = { SyncConfig(this@OnlineActivity).clear(); credentials = null; token = ""; endpoint = ""; setting("usage_upload", false); message = "已断开同步与后续上传；已缓存计划仍按原时段执行" }) { Text("断开私有同步") }
             if (message.isNotEmpty()) Text(message)
         }
     }

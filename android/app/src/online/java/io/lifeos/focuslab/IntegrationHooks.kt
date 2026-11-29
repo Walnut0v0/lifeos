@@ -67,15 +67,18 @@ object IntegrationHooks {
     }
     fun stopping(context: Context, code: String, planned: Boolean) = PlanRuntime.stopping(context, code, planned)
     fun allows(context: Context, packageName: String) = ChangeAccess.allows(packageName)
+    fun pauseChanged(context: Context) { PlanRuntime.reconcile(context, true) }
+    fun openPlanChange(activity: Activity) = ChangeAccess.open(activity)
+    fun copyPlanChange(activity: Activity) = ChangeAccess.copy(activity)
     fun focusTitle(context: Context): String? {
         val session = LabStore(context).session()?.takeIf { it.planned } ?: return null
-        return ScheduleEngine.resolve(PlanStore(context).load(), System.currentTimeMillis()).task
+        return ScheduleEngine.resolve(PlanRuntime.effectivePlan(context), System.currentTimeMillis()).task
             ?.takeIf { it.start == session.start && it.end == session.end }?.title?.ifBlank { "计划专注" }
     }
     fun watchesForeground(context: Context): Boolean {
         val plans = PlanStore(context)
         if (!plans.armed) return false
-        val plan = plans.load() ?: return false
+        val plan = PlanRuntime.effectivePlan(context) ?: return false
         val now = System.currentTimeMillis()
         if (ScheduleEngine.resolve(plan, now).expired) return false
         val suppressed = plans.prefs.getString("suppressed_task", "")
@@ -84,7 +87,7 @@ object IntegrationHooks {
     @Composable fun Status(activity: Activity, pulse: Int) {
         val plans = androidx.compose.runtime.remember(activity) { PlanStore(activity) }
         val now = System.currentTimeMillis()
-        val plan = androidx.compose.runtime.remember(pulse / 4) { plans.load() }
+        val plan = androidx.compose.runtime.remember(pulse / 4) { PlanRuntime.effectivePlan(activity) }
         TodaySchedule(plan?.tasks.orEmpty(), now, plan == null || !ScheduleEngine.resolve(plan, now).expired)
         Text(plans.prefs.getString("execution_status", "尚未连接在线计划").orEmpty(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("管理计划 · 同步与复盘") }
@@ -113,7 +116,7 @@ object IntegrationHooks {
             // Same explicit action as the visible "恢复本段计划执行" button, guarded by DUMP in debug.
             val plans = PlanStore(context)
             if (!plans.armed || FocusAccessibilityService.live == null || !usageGranted(context) ||
-                ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task == null) "CURRENT_TASK_NOT_READY"
+                ScheduleEngine.resolve(PlanRuntime.effectivePlan(context), System.currentTimeMillis()).task == null) "CURRENT_TASK_NOT_READY"
             else {
                 plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit()
                 PlanRuntime.reconcile(context, true)
@@ -122,7 +125,7 @@ object IntegrationHooks {
         }
         "online_status" -> {
             val plans = PlanStore(context)
-            val decision = ScheduleEngine.resolve(plans.load(), System.currentTimeMillis())
+            val decision = ScheduleEngine.resolve(PlanRuntime.effectivePlan(context), System.currentTimeMillis())
             JSONObject().put("revision", plans.load()?.revision ?: 0).put("logical_active", decision.task != null)
                 .put("armed", plans.armed).put("planned_session", LabStore(context).session()?.planned == true)
                 .put("phase", LabStore(context).phase().name).put("last_sync", plans.prefs.getLong("last_sync", 0))

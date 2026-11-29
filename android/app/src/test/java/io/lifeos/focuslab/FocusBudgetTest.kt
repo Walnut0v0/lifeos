@@ -1,0 +1,72 @@
+package io.lifeos.focuslab
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class FocusBudgetTest {
+    @Test fun reasonRequiresMoreThanOneHundredNonWhitespaceCodePoints() {
+        assertFalse(FocusBudgetPolicy.canExit("理".repeat(100) + " \n\t　", 0))
+        assertTrue(FocusBudgetPolicy.canExit("理".repeat(101), 0))
+        assertEquals(100, FocusBudgetPolicy.reasonLength("😀".repeat(100)))
+        assertFalse(FocusBudgetPolicy.canExit("😀".repeat(100), 0))
+        assertTrue(FocusBudgetPolicy.canExit("理".repeat(101), 2))
+        assertFalse(FocusBudgetPolicy.canExit("理".repeat(101), 3))
+        assertFalse(FocusBudgetPolicy.canExit("理".repeat(101), -1))
+    }
+    @Test fun monthRolloverAllowsNewQuotaButClockRollbackDoesNot() {
+        assertTrue(FocusBudgetPolicy.monthAllowed("2027-01", "2026-12"))
+        assertTrue(FocusBudgetPolicy.monthAllowed("2026-12", "2026-12"))
+        assertFalse(FocusBudgetPolicy.monthAllowed("2026-11", "2026-12"))
+    }
+    @Test fun earlyResumeReturnsUnusedAllowanceAndTotalNeverExceedsThreeMinutes() {
+        val first = PauseState().reserve(180_000, 1000, 4)!!
+        assertNull(first.reserve(180_000, 2000, 4))
+        val resumed = first.resume(61_000, 4)
+        assertEquals(60_000, resumed.used)
+        val second = resumed.reserve(180_000, 70_000, 4)!!
+        assertEquals(120_000, second.reserved)
+        assertEquals(180_000, second.consumed(190_000, 4))
+        assertNull(second.reserve(180_000, 190_000, 4))
+    }
+    @Test fun processRecreationPreservesPauseButRebootEndsPauseWithoutRestoringBudget() {
+        val saved = PauseState().reserve(180_000, 10_000, 4)!!
+        val recreated = saved.copy()
+        assertEquals(150_000, recreated.remaining(40_000, 4))
+        assertEquals(0, recreated.remaining(100, 5))
+        assertEquals(180_000, recreated.consumed(100, 5))
+        assertNull(recreated.reserve(180_000, 100, 5))
+        assertNull(PauseState().reserve(1000, 0, -1))
+    }
+    private val start = 1_800_000_000_000L
+    private val first = PlannedTask("one", "虚构任务", start, start + 600_000, "focus")
+    private fun plan(tasks: List<PlannedTask>) = ScheduleSnapshot(1, start, "Asia/Manila", start + 2 * ScheduleEngine.MAX_TASK, tasks)
+    @Test fun pauseExtendsIntoGapButNextFocusStartsAtOriginalAbsoluteTime() {
+        val next = first.copy(id = "two", start = first.end + 60_000, end = first.end + 660_000)
+        val raw = plan(listOf(first, next))
+        val effective = EffectiveSchedule.apply(raw) { if (it == EffectiveSchedule.key(first)) 180_000 else 0 }!!
+        ScheduleEngine.validate(effective)
+        assertEquals(next.start, effective.tasks[0].end)
+        assertEquals(first, raw.tasks[0])
+        assertEquals("one", ScheduleEngine.resolve(effective, first.end + 1).task?.id)
+        assertEquals("two", ScheduleEngine.resolve(effective, next.start).task?.id)
+        assertEquals(next, effective.tasks[1])
+    }
+    @Test fun adjacentFreeTaskAlsoPreemptsAndPauseCannotExceedValidityOrTwentyFourHours() {
+        val free = first.copy(id = "free", start = first.end, end = first.end + 60_000, mode = "free")
+        val effective = EffectiveSchedule.apply(plan(listOf(first, free))) { 180_000 }!!
+        assertEquals(first.end, effective.tasks[0].end)
+        assertNull(ScheduleEngine.resolve(effective, free.start).task)
+        assertEquals(first.end + 180_000, EffectiveSchedule.apply(plan(listOf(first))) { 999_999 }!!.tasks[0].end)
+        assertEquals(first.end + 1000, FocusBudgetPolicy.extendedEnd(first.start, first.end, 180_000, null, first.end + 1000))
+        assertEquals(start + ScheduleEngine.MAX_TASK, FocusBudgetPolicy.extendedEnd(start, start + ScheduleEngine.MAX_TASK, 180_000, null, Long.MAX_VALUE))
+    }
+    @Test fun manualExtensionRequiresBoundedMetadataAndStillExpiresMonotonically() {
+        val total = FocusPolicy.MAX_DURATION + 180_000
+        val session = Session(start, start + total, true, total + 1000, 4, total, pauseExtension = 180_000)
+        assertEquals(Phase.ACTIVE, FocusPolicy.phase(session, 0, 2000, 4))
+        assertEquals(Phase.IDLE, FocusPolicy.phase(session, start, total + 1000, 4))
+        assertEquals(Phase.FAULT, FocusPolicy.phase(session.copy(pauseExtension = 0), start, 2000, 4))
+        assertEquals(Phase.FAULT, FocusPolicy.phase(session.copy(pauseExtension = 180_001), start, 2000, 4))
+        assertEquals(Phase.FAULT, FocusPolicy.phase(session, start, 2000, 5))
+    }
+}

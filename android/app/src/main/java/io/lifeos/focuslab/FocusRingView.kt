@@ -23,7 +23,7 @@ class FocusRingView(context: Context) : View(context) {
         val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
         paint.color = if (dark) Color.rgb(48, 70, 58) else Color.rgb(225, 236, 227); canvas.drawArc(rect, -90f, 360f, false, paint)
         paint.color = if (dark) Color.rgb(178, 208, 190) else Color.rgb(49, 92, 75)
-        canvas.drawArc(rect, -90f, 360f * FocusPresentation.progress(session.duration, store.remainingMillis()), false, paint)
+        canvas.drawArc(rect, -90f, 360f * FocusPresentation.progress(session.duration, store.focusRemainingMillis()), false, paint)
         paint.style = Paint.Style.FILL; paint.textAlign = Paint.Align.CENTER
         paint.textSize = 14 * resources.displayMetrics.scaledDensity
         canvas.drawText("这一段 · 专注", cx, cy - 24 * dp, paint)

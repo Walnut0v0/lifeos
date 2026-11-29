@@ -6,6 +6,9 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 
 object IntegrationHooks {
+    fun pauseChanged(context: Context) = Unit
+    fun openPlanChange(activity: Activity) = false
+    fun copyPlanChange(activity: Activity) = Unit
     fun focusTitle(context: Context): String? = null
     fun watchesForeground(context: Context): Boolean = false
     fun resume(context: Context) { if (LabStore(context).session()?.planned == true) LabStore(context).stop("OFFLINE_VARIANT") }

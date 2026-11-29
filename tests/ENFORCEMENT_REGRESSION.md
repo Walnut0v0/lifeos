@@ -44,3 +44,12 @@ lifeos-online-v0.4.4.apk SHA256 4734a1021b4144f1b11f08b1ee2ea18b026c15c2f5c2bcd6
 35号实机：首次USB安装被系统取消，用户明确同意重试后Success，核对versionCode35。检查旧日志确认EVENT_FAULT之后无用户主动结束记录，仅显式恢复故障暂停的现有任务，CURRENT_TASK_RESUMED；计划ACTIVE、服务/使用访问/精确闹钟正常，未改变日程或截止时间。未知包元数据自检UNKNOWN_WINDOW_RELEASE_PASSED。
 
 使用此前已选择的TEST_APP_1（普通、managed=true、allowed=false、protected=false）显式启动后，诊断OVERLAY_ATTACHED，用户观察约10秒确认“专注画面保持住了”。这是一次真实目标短观察，不是20次成功率、长待机或自动故障恢复的全过程验收。系统通知持续标记已实现；Android14+仍可单独划除，通知划除本身无停止会话回调。
+
+## v0.4.5展示范围
+本轮实现专注期间本应用AppTask.setExcludeFromRecents，使用保留的自有AppTask句柄在结束时恢复；API26与API29任务ID字段分别兼容。使用setShowWhenLocked（API26旧flag回退）配合精简LockedFocus页面，仅在本应用可见/恢复时显示于系统锁屏上。没有调起全局锁屏、绕过验证、锁住桌面/设置或申请新权限；showWhenLocked不会保证从其他前台应用自动出现。Android官方参考：https://developer.android.com/reference/android/app/ActivityManager.AppTask#setExcludeFromRecents(boolean) 和 https://developer.android.com/reference/android/app/Activity#setShowWhenLocked(boolean) 。
+
+最终构建/手机展示结果随后追加；不能以flag/API成功代替MagicOS视觉验收，不在报告保存截图或其他App信息。
+
+36号构建/单测两变体各37项通过，最终Lint0错误，Lab49/online92警告；最小API兼容、源码/Manifest/APK权限、release无debugreceiver及v2签名审计通过，无新增系统权限。
+lifeos-lab-v0.4.5.apk SHA256 79f5c097a7061ca80cd76ecaa7e53659b00caf1d71b9ca56e5463742529ec032
+lifeos-online-v0.4.5.apk SHA256 45c8078524b34defead09dae81c73005cda64200ea68af4d93f690ce5201b7f5

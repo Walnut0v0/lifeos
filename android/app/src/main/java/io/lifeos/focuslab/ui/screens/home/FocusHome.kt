@@ -23,14 +23,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Composable fun FocusHome(activity: Activity, store: LabStore, active: Boolean, pulse: Int, launcherRequest: Int, onLab: () -> Unit) {
+@Composable fun FocusHome(activity: Activity, store: LabStore, active: Boolean, pulse: Int, launcherRequest: Int, exitRequest: Int, onLab: () -> Unit) {
     var apps by remember { mutableStateOf<List<LabApp>>(emptyList()) }
     var selected by remember { mutableStateOf(store.whitelist) }
     var editing by remember { mutableStateOf(false) }
     var launcher by remember { mutableStateOf(false) }
     val rules = remember(activity) { AppRules(activity) }
     var rulesRevision by remember { mutableIntStateOf(0) }
-    var exitAt by remember { mutableLongStateOf(0) }
+    var exitDialog by remember { mutableStateOf(false) }
     var minutes by remember { mutableStateOf("25") }
     var message by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
     val scope = rememberCoroutineScope()
     LaunchedEffect(launcherRequest) { if (launcherRequest > 0) launcher = true }
     LaunchedEffect(refreshing, active) {
-        if (!active) exitAt = 0
+        if (!active) exitDialog = false
         try {
             apps = withContext(Dispatchers.IO) { AppCatalog(activity).apps().also { rules.refresh(it) } }
             selected = store.whitelist; rulesRevision++
@@ -48,17 +48,10 @@ import kotlinx.coroutines.withContext
     }
     PermissionPrompts(activity, pulse, permissionRequest)
     if (launcher) AllowedApps(activity, apps, selected) { launcher = false }
-    val remaining = remember(pulse) { store.remainingMillis() }
+    val remaining = remember(pulse) { store.focusRemainingMillis() }
     val session = remember(pulse) { store.session() }
-    val exitWait = remember(pulse, exitAt) { (exitAt - SystemClock.elapsedRealtime()).coerceAtLeast(0) }
-    if (active && exitAt > 0) AlertDialog(onDismissRequest = { exitAt = 0 }, title = { Text("结束这次专注？") },
-        text = { Text(if (exitWait > 0) "请等 ${(exitWait + 999) / 1000} 秒再确认。这段专注仍在继续。" else "确认后，本段将解除。你也可以回去继续。") },
-        confirmButton = { TextButton(enabled = exitWait == 0L, onClick = {
-            if (exitAt > 0 && SystemClock.elapsedRealtime() >= exitAt) { store.stop("WHITELIST_CONFIRMED_EXIT"); exitAt = 0 }
-        }) { Text("确认结束") } }, dismissButton = { Column {
-            TextButton(onClick = { exitAt = 0 }) { Text("继续专注") }
-            TextButton(onClick = { store.stop("WHITELIST_EMERGENCY_STOP"); exitAt = 0 }) { Text("应急立即解除", color = MaterialTheme.colorScheme.error) }
-        } })
+    LaunchedEffect(exitRequest) { if (exitRequest > 0 && active) exitDialog = true }
+    if (active && exitDialog) FocusExitDialog(activity, store, pulse) { exitDialog = false }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -77,6 +70,7 @@ import kotlinx.coroutines.withContext
         } else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (active && session != null) {
+                    if (store.paused) Text("已暂停 · 返回后可提前继续", color = FocusInk)
                     Text(IntegrationHooks.focusTitle(activity) ?: "临时专注", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = FocusInk)
                     FocusClock(session, remaining)
                     Button(onClick = { launcher = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), contentPadding = PaddingValues(18.dp)) { Text("打开白名单应用", style = MaterialTheme.typography.titleMedium) }
@@ -127,8 +121,8 @@ import kotlinx.coroutines.withContext
                         try { activity.startActivity(Intent(Intent.ACTION_DIAL)); FocusAccessibilityService.live?.clearOverlay("已打开必要通话功能") }
                         catch (_: Exception) { message = "请从系统桌面打开电话" }
                     }) { Text("电话") }
-                    TextButton(onClick = { exitAt = SystemClock.elapsedRealtime() + 10_000 }) { Text("申请结束") }
-                    TextButton(onClick = { store.stop("WHITELIST_EMERGENCY_STOP"); exitAt = 0 }) { Text("应急解除", color = MaterialTheme.colorScheme.error) }
+                    if (store.paused) TextButton(onClick = { store.resumePause() }) { Text("继续专注") }
+                    TextButton(onClick = { exitDialog = true }) { Text("暂停 / 申请结束") }
                 }
             }
         }

@@ -93,8 +93,5 @@ object FocusPermissions {
             TextButton(onClick = {
                 close(); shown = setOf("reconnect", "accessibility", "usage", "alarm", "notifications")
             }) { Text("稍后") }
-            if (LabStore(activity).phase() == Phase.ACTIVE) TextButton(onClick = {
-                LabStore(activity).stop("WHITELIST_EMERGENCY_STOP"); close()
-            }) { Text("应急立即解除", color = MaterialTheme.colorScheme.error) }
         } })
 }

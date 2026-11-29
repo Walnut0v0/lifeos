@@ -136,7 +136,7 @@ import java.time.ZoneId
                         }
                     }
                 }
-                TextButton(onClick = { LabStore(activity).stop("WHITELIST_EMERGENCY_STOP"); onClose() }, modifier = Modifier.fillMaxWidth()) { Text("遇到误拦截？应急解除") }
+                TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("返回专注 · 暂停与申请结束") }
             }
         }
     }

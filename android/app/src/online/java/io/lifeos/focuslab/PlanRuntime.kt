@@ -16,11 +16,12 @@ object PlanRuntime {
         lastTick = elapsed
         reconcile(context)
     }
+    fun effectivePlan(context: Context) = EffectiveSchedule.apply(PlanStore(context).load(), FocusBudget(context)::extension)
     fun suppressedKey(task: PlannedTask) = "${task.id}:${task.start}"
     fun stopping(context: Context, code: String, planned: Boolean) {
         if (planned && FaultRecoveryPolicy.recoverable(code)) {
             val plans = PlanStore(context)
-            ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task?.let { task ->
+            ScheduleEngine.resolve(effectivePlan(context), System.currentTimeMillis()).task?.let { task ->
                 val key = suppressedKey(task)
                 val attempts = (if (plans.prefs.getString("recovery_key", "") == key) plans.prefs.getInt("recovery_attempts", 0) else 0) + 1
                 val edit = plans.prefs.edit().putString("recovery_key", key).putInt("recovery_attempts", attempts)
@@ -32,7 +33,7 @@ object PlanRuntime {
         }
         if (!PlanStopPolicy.suppresses(code, planned)) return
         val plans = PlanStore(context)
-        ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task?.let {
+        ScheduleEngine.resolve(effectivePlan(context), System.currentTimeMillis()).task?.let {
             plans.prefs.edit().putString("suppressed_task", suppressedKey(it)).putString("execution_status", "本段已解除，结束前不自动重启").commit()
         }
     }
@@ -45,7 +46,7 @@ object PlanRuntime {
         busy = true
         try {
             val plans = PlanStore(context)
-            val plan = plans.load()
+            val plan = effectivePlan(context)
             val now = System.currentTimeMillis()
             val decision = ScheduleEngine.resolve(plan, now)
             val store = LabStore(context)
@@ -57,7 +58,7 @@ object PlanRuntime {
             val connected = FocusAccessibilityService.live != null && usageGranted(context) && plans.prefs.contains("prepared_managed")
             if (selected != null && connected) {
                 val managed = plans.prefs.getStringSet("prepared_managed", emptySet())!!.toSet()
-                if (session?.planned != true || session.start != selected.start || session.end != selected.end || store.phase() != Phase.ACTIVE) {
+                if (store.focusKey != EffectiveSchedule.key(selected) || session?.planned != true || session.start != selected.start || session.end != selected.end || store.phase() != Phase.ACTIVE) {
                     store.applyPlannedTask(selected, managed)
                 } else store.updateManagedApps(managed)
             } else if (session?.planned == true) store.stop(if (selected != null && !connected) "PLAN_PERMISSION_LOST" else "PLAN_BOUNDARY")
@@ -69,6 +70,7 @@ object PlanRuntime {
                 recoveryHold -> "窗口识别异常，已暂时放行；等待健康恢复或人工处理"
                 decision.task != null && selected == null -> "本段已解除，结束前不自动重启"
                 selected != null && !connected -> "时段已开始，应用识别权限未就绪，暂未管控"
+                selected != null && store.paused -> "本段暂停中，结束顺延；下一段到点优先"
                 selected != null -> "正在执行已缓存的计划"
                 else -> "当前自由时段"
             }
