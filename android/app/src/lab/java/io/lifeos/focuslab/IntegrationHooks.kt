@@ -6,6 +6,8 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 
 object IntegrationHooks {
+    fun focusVisible(context: Context) = Unit
+    fun widgetHint(context: Context) = "点此安排一段专注"
     fun pauseChanged(context: Context) = Unit
     fun openPlanChange(activity: Activity) = false
     fun copyPlanChange(activity: Activity) = Unit

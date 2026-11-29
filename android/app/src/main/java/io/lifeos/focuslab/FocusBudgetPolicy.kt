@@ -16,6 +16,8 @@ object FocusBudgetPolicy {
     const val PAUSE_LIMIT = 180_000L
     const val EXIT_LIMIT = 3
     fun reasonLength(text: String): Int = text.codePoints().filter { !Character.isWhitespace(it) && !Character.isSpaceChar(it) }.count().toInt()
+    fun acceptsManualHandoff(manual: Boolean, token: String, requestedToken: String, revision: Long, requestedRevision: Long, valid: Boolean, currentFocus: Boolean) =
+        manual && token.isNotBlank() && token == requestedToken && requestedRevision >= 0 && revision > requestedRevision && valid && !currentFocus
     fun monthAllowed(current: String, latest: String) = current >= latest
     fun canExit(text: String, used: Int) = reasonLength(text) > 100 && used in 0 until EXIT_LIMIT
     fun extendedEnd(start: Long, end: Long, extension: Long, nextStart: Long?, validUntil: Long): Long =

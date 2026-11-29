@@ -13,7 +13,7 @@ class FaultRecoveryPolicyTest {
     }
     @Test fun userExitAndSeriousFaultNeverAutoRecover() {
         assertTrue(FaultRecoveryPolicy.recoverable("EVENT_FAULT"))
-        for (code in listOf("WHITELIST_EMERGENCY_STOP", "WHITELIST_CONFIRMED_EXIT", "USER_STOP", "LOOP_GUARD_STOP", "SERVICE_FAULT", "PLAN_RUNTIME_FAULT")) {
+        for (code in listOf("REASON_APPROVED_EXIT", "WHITELIST_EMERGENCY_STOP", "WHITELIST_CONFIRMED_EXIT", "USER_STOP", "LOOP_GUARD_STOP", "SERVICE_FAULT", "PLAN_RUNTIME_FAULT")) {
             assertFalse(FaultRecoveryPolicy.recoverable(code))
             assertTrue(PlanStopPolicy.suppresses(code, true))
         }

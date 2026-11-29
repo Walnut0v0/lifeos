@@ -141,6 +141,7 @@ class LabStore(val context: Context) {
         if (Looper.myLooper() == Looper.getMainLooper()) clearUi.run() else Handler(Looper.getMainLooper()).post(clearUi)
         context.stopService(Intent(context, ShortTestService::class.java))
         log(code)
+        FocusWidgetProvider.update(context)
     }
     private fun pending(id: Int): PendingIntent = PendingIntent.getBroadcast(context, id,
         Intent(context, ScheduleReceiver::class.java).setAction(if (id == 1) "START" else "END"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -199,6 +200,7 @@ class LabStore(val context: Context) {
         prefs.edit().putString("results", j.toString()).apply()
     }
     fun notice() {
+        FocusWidgetProvider.update(context)
         val n = context.getSystemService(NotificationManager::class.java)
         n.createNotificationChannel(NotificationChannel("lab", "专注测试及停止入口", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

@@ -67,6 +67,15 @@ object IntegrationHooks {
     }
     fun stopping(context: Context, code: String, planned: Boolean) = PlanRuntime.stopping(context, code, planned)
     fun allows(context: Context, packageName: String) = ChangeAccess.allows(packageName)
+    fun focusVisible(context: Context) = FocusArrival.visible(context)
+    fun widgetHint(context: Context): String {
+        val now = System.currentTimeMillis()
+        val plan = PlanRuntime.effectivePlan(context) ?: return "尚未同步安排"
+        if (ScheduleEngine.resolve(plan, now).expired) return "计划已过期，请打开应用更新"
+        val activeStart = LabStore(context).session()?.takeIf { LabStore(context).phase() == Phase.ACTIVE }?.start
+        val task = plan.tasks.sortedBy { it.start }.firstOrNull { it.mode == "focus" && it.end > now && it.start != activeStart } ?: return "暂无后续专注"
+        return (if (task.start <= now) "当前计划 " else "下一段 ") + FocusPresentation.range(task.start, task.end)
+    }
     fun pauseChanged(context: Context) { PlanRuntime.reconcile(context, true) }
     fun openPlanChange(activity: Activity) = ChangeAccess.open(activity)
     fun copyPlanChange(activity: Activity) = ChangeAccess.copy(activity)
@@ -93,6 +102,19 @@ object IntegrationHooks {
         TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("管理计划 · 同步与复盘") }
     }
     fun debug(context: Context, intent: Intent): String? = when (intent.getStringExtra("operation")) {
+        "arrival_retest" -> {
+            val store = LabStore(context)
+            require(store.phase() == Phase.ACTIVE && store.session()?.planned == true && !store.paused)
+            require(store.targets.size == 1)
+            val target = store.targets.first()
+            require(!AppCatalog(context).protected(target))
+            val launch = context.packageManager.getLaunchIntentForPackage(target) ?: error("TEST_TARGET_UNAVAILABLE")
+            PlanStore(context).prefs.edit().remove("arrival_attempted").remove("arrival_visible").putString("arrival_status", "TEST_WAITING").commit()
+            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "BOUNDED_ARRIVAL_RETEST_REQUESTED"
+        }
+        "arrival_status" -> JSONObject().put("status", PlanStore(context).prefs.getString("arrival_status", "NONE"))
+            .put("widget_count", FocusWidgetProvider.count(context)).toString()
         "google_connect" -> {
             context.startActivity(Intent(context, GoogleConnectActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "GOOGLE_CONNECT_OPENED"

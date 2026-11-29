@@ -99,9 +99,12 @@ class MainActivity : ComponentActivity() {
         var pulse by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) { while (true) { delay(250); pulse++ } }
         val active = remember(pulse) { store.phase() == Phase.ACTIVE && store.isWhitelistSession }
-        SideEffect { applyFocusPresentation(active) }
         val session = remember(pulse) { store.session() }
         val locked = remember(pulse) { getSystemService(KeyguardManager::class.java).isKeyguardLocked }
+        SideEffect {
+            applyFocusPresentation(active)
+            if (active && !locked && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) IntegrationHooks.focusVisible(this)
+        }
         if (active && locked && session != null) LockedFocus(this, store, session, store.focusRemainingMillis())
         else if (!lab || active) FocusHome(this, store, active, pulse, launcherRequest, exitRequest) { lab = true }
         else Column(Modifier.fillMaxSize()) {

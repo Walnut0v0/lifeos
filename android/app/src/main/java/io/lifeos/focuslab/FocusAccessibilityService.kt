@@ -124,6 +124,7 @@ class FocusAccessibilityService : AccessibilityService() {
         else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
         EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && (observed !in store.blockedApps || overlay?.isAttachedToWindow == true))
         overlayRing?.refresh()
+        FocusWidgetProvider.tick(this)
         if (!store.isWhitelistSession && overlay != null && SystemClock.elapsedRealtime() - overlayAt > 10_000) store.stop("OVERLAY_SAFETY_TIMEOUT")
     }
     private fun enforce(eventAt: Long?) {
@@ -172,6 +173,20 @@ class FocusAccessibilityService : AccessibilityService() {
             "DETECT" -> Unit
             else -> store.stop("MODE_INVALID")
         }
+    }
+    fun canPresentPlannedFocus(): Boolean = try {
+        val pkg = foreground
+        val safe = pkg != null && (pkg == packageName || AppCatalog(this).isHome(pkg) || !AppCatalog(this).protected(pkg))
+        FocusArrivalPolicy.shouldRequest(store.phase() == Phase.ACTIVE && store.session()?.planned == true,
+            store.paused, unlocked(), safe && pkg == ForegroundProbe.observeCurrent(this), store.focusKey, "")
+    } catch (_: Exception) { false }
+    fun presentPlannedFocus(): Boolean {
+        if (!canPresentPlannedFocus()) return false
+        return try {
+            startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            store.log("FOCUS_ARRIVAL_REQUESTED")
+            true
+        } catch (_: Exception) { store.log("FOCUS_ARRIVAL_UNAVAILABLE"); false }
     }
     fun recoveryReady(): Boolean = try {
         val pkg = foreground

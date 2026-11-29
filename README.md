@@ -2,7 +2,7 @@
 
 个人 Android 专注管理应用，与 LifeOS 日程规划联动，根据任务自动开始/结束专注，按模式限制应用，并提供可审查的执行记录。
 
-当前开发版 **v0.4.1-alpha**：保留计时主页、分类及白名单；新增独立online变体、受认证HTTPS同步、完整计划缓存与绝对时间调度、可选全天统计及ChatGPT计划调整入口。lab变体保持无INTERNET。
+当前开发分支 **v0.4.7-alpha**：保留计时主页、分类及白名单；新增独立online变体、受认证HTTPS同步、完整计划缓存与绝对时间调度、可选全天统计及ChatGPT计划调整入口。lab变体保持无INTERNET。
 
 项目已迁到 `D:/document/10.others/lifeos`，包括Git历史、工具链、缓存和交付物。[项目布局](docs/PROJECT_LAYOUT.md)、[在线版操作及接入](docs/ONLINE_SETUP.md)、[本轮验证](tests/ONLINE_VERIFICATION.md)。Google drive.file授权与私有交换表已完成真机联通：模式/同步状态写入读回、两段20秒计划自动执行与空计划取消通过。仍需锁屏/断网/后台和统计验收；main不自动合并。[Google接入说明](docs/GOOGLE_CONNECTION.md)。
 
@@ -28,3 +28,7 @@
 
 ## v0.4.2 A自然简约界面
 用户在独立三套Compose原型后选择A，正式版增加今日时间轴、起止时段圆环、可搜索全屏白名单、常用应用优先与拼音排序、前台权限说明和连接状态区分。保持深浅色、系统安全和应急解除；修复自动计划在短暂重连时被误记为用户解除的问题。详见[设计与资源核对](docs/UI_REDESIGN.md)、[最终验证与边界](tests/UI_BACKGROUND_VERIFICATION.md)。Google/计划/统计协议不变，Lab仍离线；Stage3独立页面迁移及长待机验收继续记录，不自动合并main。
+
+## v0.4.6–0.4.7 最新改动
+正式专注改为每段累计3分钟暂停（本段顺延、下一段到点优先），以及GPT新计划同步或每月3次、超过100非空白字符理由结束；理由正文不保存。新增每任务一次到点主页请求、锁屏解锁补判定、原生桌面时段/圆环/白名单小组件。系统最终控制与故障放行不变，Lab仍无网络。
+[暂停与退出规则/已安装37号验证](tests/FOCUS_BUDGET_VERIFICATION.md)、[到点与小组件验证](tests/ARRIVAL_WIDGET_VERIFICATION.md)、[番茄ToDo加强措施及取舍](docs/BACKGROUND_REINFORCEMENT.md)。动态壁纸目前仅调研，未接入；不承诺全局禁止多任务或永久后台。

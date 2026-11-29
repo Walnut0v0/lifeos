@@ -98,6 +98,7 @@ class OnlineActivity : ComponentActivity() {
             }
             TextButton(onClick = { SyncWork.request(this@OnlineActivity, true); message = "已请求更新，后台频率受系统限制" }) { Text("重新检查更新") }
             Text("后台约15分钟起检查，系统可能延迟；打开应用、解锁和网络恢复会尝试补同步。已缓存计划到点不依赖网络。")
+            TextButton(onClick = { message = if (FocusWidgetProvider.requestPin(this@OnlineActivity)) "请在桌面弹窗确认添加" else "请长按桌面，选择小组件，找到 LifeOS 专注安排" }) { Text("添加桌面小组件") }
             HorizontalDivider()
             Text("申请调整计划", style = MaterialTheme.typography.titleLarge)
             Text("先复制申请，再到ChatGPT说明变更。这里只打开应用，不读取、填写或发送聊天；返回后检查新版本。")

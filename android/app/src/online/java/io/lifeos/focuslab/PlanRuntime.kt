@@ -54,6 +54,12 @@ object PlanRuntime {
             val recoveryHold = recoveryApplies && (plans.prefs.getInt("recovery_boot", -1) != LabStore(context).boot() || !FaultRecoveryPolicy.mayRetry(plans.prefs.getInt("recovery_attempts", 0)) ||
                 (LabStore(context).session() == null && !FaultRecoveryPolicy.ready(SystemClock.elapsedRealtime(), plans.prefs.getLong("recovery_due", 0), FocusAccessibilityService.live?.recoveryReady() == true)))
             val selected = decision.task?.takeIf { plans.armed && !recoveryHold && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
+            val initialSession = store.session()
+            if (FocusBudgetPolicy.acceptsManualHandoff(initialSession?.manual == true && store.isWhitelistSession,
+                store.exitToken, plans.prefs.getString("change_session_token", "").orEmpty(), plan?.revision ?: 0,
+                plans.prefs.getLong("change_revision", -1), plan != null && !decision.expired && !decision.unknownMode, decision.task != null)) {
+                store.stop("PLAN_CHANGE_SYNCED")
+            }
             val session = store.session()
             val connected = FocusAccessibilityService.live != null && usageGranted(context) && plans.prefs.contains("prepared_managed")
             if (selected != null && connected) {
@@ -62,6 +68,7 @@ object PlanRuntime {
                     store.applyPlannedTask(selected, managed)
                 } else store.updateManagedApps(managed)
             } else if (session?.planned == true) store.stop(if (selected != null && !connected) "PLAN_PERMISSION_LOST" else "PLAN_BOUNDARY")
+            if (selected != null && connected) FocusArrival.reconcile(context)
             val status = when {
                 !plans.armed -> "自动执行未启用"
                 plan == null -> "尚未取得有效计划"

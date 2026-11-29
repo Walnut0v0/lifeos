@@ -37,6 +37,15 @@ class FocusBudgetTest {
         assertNull(recreated.reserve(180_000, 100, 5))
         assertNull(PauseState().reserve(1000, 0, -1))
     }
+    @Test fun manualFocusOnlyHandsOffAfterItsOwnExplicitRequestAndNewValidFreePlan() {
+        assertTrue(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "one", 2, 1, true, false))
+        assertFalse(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "one", 1, 1, true, false))
+        assertFalse(FocusBudgetPolicy.acceptsManualHandoff(true, "two", "one", 2, 1, true, false))
+        assertFalse(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "", 2, 1, true, false))
+        assertFalse(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "one", 2, 1, false, false))
+        assertFalse(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "one", 2, 1, true, true))
+        assertFalse(FocusBudgetPolicy.acceptsManualHandoff(false, "one", "one", 2, 1, true, false))
+    }
     private val start = 1_800_000_000_000L
     private val first = PlannedTask("one", "虚构任务", start, start + 600_000, "focus")
     private fun plan(tasks: List<PlannedTask>) = ScheduleSnapshot(1, start, "Asia/Manila", start + 2 * ScheduleEngine.MAX_TASK, tasks)
