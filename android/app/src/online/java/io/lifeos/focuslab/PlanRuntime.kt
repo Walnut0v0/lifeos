@@ -18,6 +18,18 @@ object PlanRuntime {
     }
     fun suppressedKey(task: PlannedTask) = "${task.id}:${task.start}"
     fun stopping(context: Context, code: String, planned: Boolean) {
+        if (planned && FaultRecoveryPolicy.recoverable(code)) {
+            val plans = PlanStore(context)
+            ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task?.let { task ->
+                val key = suppressedKey(task)
+                val attempts = (if (plans.prefs.getString("recovery_key", "") == key) plans.prefs.getInt("recovery_attempts", 0) else 0) + 1
+                val edit = plans.prefs.edit().putString("recovery_key", key).putInt("recovery_attempts", attempts)
+                    .putLong("recovery_due", SystemClock.elapsedRealtime() + FaultRecoveryPolicy.DELAY).putInt("recovery_boot", LabStore(context).boot())
+                if (!FaultRecoveryPolicy.mayRetry(attempts)) edit.putString("suppressed_task", key)
+                edit.commit()
+            }
+            return
+        }
         if (!PlanStopPolicy.suppresses(code, planned)) return
         val plans = PlanStore(context)
         ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task?.let {
@@ -37,7 +49,10 @@ object PlanRuntime {
             val now = System.currentTimeMillis()
             val decision = ScheduleEngine.resolve(plan, now)
             val store = LabStore(context)
-            val selected = decision.task?.takeIf { plans.armed && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
+            val recoveryApplies = decision.task?.let { plans.prefs.getString("recovery_key", "") == suppressedKey(it) } == true
+            val recoveryHold = recoveryApplies && (plans.prefs.getInt("recovery_boot", -1) != LabStore(context).boot() || !FaultRecoveryPolicy.mayRetry(plans.prefs.getInt("recovery_attempts", 0)) ||
+                (LabStore(context).session() == null && !FaultRecoveryPolicy.ready(SystemClock.elapsedRealtime(), plans.prefs.getLong("recovery_due", 0), FocusAccessibilityService.live?.recoveryReady() == true)))
+            val selected = decision.task?.takeIf { plans.armed && !recoveryHold && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
             val session = store.session()
             val connected = FocusAccessibilityService.live != null && usageGranted(context) && plans.prefs.contains("prepared_managed")
             if (selected != null && connected) {
@@ -51,12 +66,14 @@ object PlanRuntime {
                 plan == null -> "尚未取得有效计划"
                 decision.expired -> "计划已过期或时间异常，已放行"
                 decision.unknownMode -> "不支持此模式，当前放行"
+                recoveryHold -> "窗口识别异常，已暂时放行；等待健康恢复或人工处理"
                 decision.task != null && selected == null -> "本段已解除，结束前不自动重启"
                 selected != null && !connected -> "时段已开始，应用识别权限未就绪，暂未管控"
                 selected != null -> "正在执行已缓存的计划"
                 else -> "当前自由时段"
             }
             if (plans.prefs.getString("execution_status", "") != status) plans.prefs.edit().putString("execution_status", status).apply()
+            PlanStatusNotice.update(context, plans.armed, store.phase() == Phase.ACTIVE, status)
             val boundary = if (plans.armed) decision.nextBoundary else null
             val trigger = boundary ?: 0L
             if (trigger != registeredAt || forceAlarm) {

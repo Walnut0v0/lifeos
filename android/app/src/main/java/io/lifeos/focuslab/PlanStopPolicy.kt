@@ -7,7 +7,8 @@ object PlanStopPolicy {
         return code !in setOf(
             "PLAN_BOUNDARY", "PLAN_REVISED", "SESSION_EXPIRED", "EXPIRED_OR_INVALID", "REPLACED",
             // Enforcement is already fail-open while disconnected; a genuine grant/rebind may resume it.
-            "PLAN_PERMISSION_LOST", "WHITELIST_PERMISSION_LOST", "SERVICE_UNBOUND"
+            "PLAN_PERMISSION_LOST", "WHITELIST_PERMISSION_LOST", "SERVICE_UNBOUND",
+            "EVENT_FAULT", "RETRY_FAULT" // bounded recovery is handled separately by PlanRuntime
         )
     }
 }

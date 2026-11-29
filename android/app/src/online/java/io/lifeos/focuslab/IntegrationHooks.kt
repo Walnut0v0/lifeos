@@ -115,7 +115,7 @@ object IntegrationHooks {
             if (!plans.armed || FocusAccessibilityService.live == null || !usageGranted(context) ||
                 ScheduleEngine.resolve(plans.load(), System.currentTimeMillis()).task == null) "CURRENT_TASK_NOT_READY"
             else {
-                plans.prefs.edit().remove("suppressed_task").commit()
+                plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit()
                 PlanRuntime.reconcile(context, true)
                 "CURRENT_TASK_RESUMED"
             }

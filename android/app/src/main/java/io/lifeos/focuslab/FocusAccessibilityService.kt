@@ -87,7 +87,15 @@ class FocusAccessibilityService : AccessibilityService() {
         foregroundAt = SystemClock.elapsedRealtime()
         if (pkg != null && pkg != packageName) { lastExternalPackage = pkg; eventCount++ }
         if (pkg == "com.android.settings") store.log("SETTINGS_WINDOW_OBSERVED")
-        try { enforce(event.eventTime) } catch (_: Exception) { store.stop("EVENT_FAULT") }
+        try { enforce(event.eventTime) } catch (error: Exception) {
+            store.log(when (error) {
+                is android.content.pm.PackageManager.NameNotFoundException -> "EVENT_PACKAGE_MISSING"
+                is SecurityException -> "EVENT_SECURITY_FAILURE"
+                is WindowManager.BadTokenException -> "EVENT_WINDOW_TOKEN_FAILURE"
+                else -> "EVENT_OTHER_FAILURE"
+            })
+            clearOverlay("窗口识别异常，暂时放行"); store.stop("EVENT_FAULT")
+        }
     }
     private fun unlocked(): Boolean = !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
         getSystemService(PowerManager::class.java).isInteractive
@@ -165,6 +173,10 @@ class FocusAccessibilityService : AccessibilityService() {
             else -> store.stop("MODE_INVALID")
         }
     }
+    fun recoveryReady(): Boolean = try {
+        val pkg = foreground
+        unlocked() && pkg != null && AppCatalog(this).known(pkg) && ForegroundProbe.observeCurrent(this) == pkg
+    } catch (_: Exception) { false }
     fun recheckForeground() { try { enforce(null) } catch (_: Exception) { store.stop("FOREGROUND_RECHECK_FAULT") } }
     private fun showOverlay() {
         if (overlay != null) return

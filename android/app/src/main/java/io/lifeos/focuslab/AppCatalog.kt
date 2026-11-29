@@ -22,7 +22,14 @@ class AppCatalog(private val context: Context) {
                 info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0, it.loadIcon(pm))
         }.sortedBy { it.name.lowercase() }
     @Suppress("DEPRECATION")
-    fun protected(packageName: String): Boolean {
+    fun known(packageName: String): Boolean = try { pm.getApplicationInfo(packageName, 0); true }
+        catch (_: android.content.pm.PackageManager.NameNotFoundException) { false }
+        catch (_: SecurityException) { false }
+    fun protected(packageName: String): Boolean = try { protectedKnown(packageName) }
+        catch (_: android.content.pm.PackageManager.NameNotFoundException) { true }
+        catch (_: SecurityException) { true }
+    @Suppress("DEPRECATION")
+    private fun protectedKnown(packageName: String): Boolean {
         if (packageName == context.packageName || packageName == "android") return true
         // All system apps are ineligible in the lab, including vendor system UI and emergency components.
         val info = pm.getApplicationInfo(packageName, 0)

@@ -82,7 +82,7 @@ class OnlineActivity : ComponentActivity() {
             }
             Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。关闭此开关会解除计划管控。应急结束后，本段结束前不会自动重启。")
             if (plans.prefs.getString("suppressed_task", "").orEmpty().isNotEmpty()) TextButton(onClick = {
-                plans.prefs.edit().remove("suppressed_task").commit(); PlanRuntime.reconcile(this@OnlineActivity, true); revision++
+                plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit(); PlanRuntime.reconcile(this@OnlineActivity, true); revision++
             }) { Text("恢复本段计划执行") }
             TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起高级连接配置" else "其他私有服务连接（高级）") }
             if (advanced) {

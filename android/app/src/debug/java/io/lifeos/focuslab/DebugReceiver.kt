@@ -10,6 +10,10 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "unknown_package_self_test" -> {
+                    resultData = try { if (AppCatalog(context).protected("io.lifeos.invalid.test.window")) "UNKNOWN_WINDOW_RELEASE_PASSED" else "UNKNOWN_WINDOW_RELEASE_FAILED" }
+                    catch (_: Exception) { "UNKNOWN_WINDOW_RELEASE_FAILED" }
+                }
                 "enforcement_snapshot" -> {
                     resultData = try {
                         val json = org.json.JSONObject().put("phase", store.phase().name)

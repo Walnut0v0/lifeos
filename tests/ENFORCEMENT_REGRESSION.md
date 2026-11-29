@@ -29,3 +29,18 @@
 
 lifeos-lab-v0.4.3.apk SHA256 8390cd179f49231c2f026f63b2d980679a512d1b3f5ed932e1a7ac915bd473b1
 lifeos-online-v0.4.3.apk SHA256 241e697d3c8aa339696f381fc0005ebd0cbea24f8dc2d021c83647455156accd
+
+## 中午再次失效：已取得直接证据
+本轮仍为手机33号包。保留现场后发现：缓存有效、当前为focus、armed开启、系统无障碍开关开启且进程存在，但无会话，执行状态“本段已解除”。旧固定日志最后明确出现EVENT_FAULT→STATE_INACTIVE；此前存在UNRESOLVED窗口角色。确认“窗口异常使整段计划被抑制”这一停止链；旧包未记录具体异常类型，不能断言是哪一窗口或异常类触发，通知划除不是已证明原因。真实计划/应用/设备标识未写入仓库。
+
+新v0.4.4/35：未知包NameNotFound/Security作为受保护未知窗口放行，不抛到全会话停止；其他窗口异常记录固定类别。EVENT_FAULT/RETRY_FAULT进入持久、按任务计数的最多两次恢复，每次至少15秒单调钟等待，且需真实权限/连接与新鲜已知前台证据；跨启动周期不自动重试。超过预算、严重故障和用户主动结束维持放行及人工恢复，绝不自动覆盖应急退出。
+
+专注通知添加ongoing/onlyAlertOnce，不自动点击清除；自动执行开启但不在专注时显示独立状态通知，关闭自动执行则取消。Android14起允许用户单独划掉ongoing通知，普通通知也不使AccessibilityService成为前台服务；不伪造通话/DPC通知、不申请设备管理、不绕过系统停止或撤权。不承诺永驻，官方依据https://developer.android.com/about/versions/14/behavior-changes-all#non-dismissable-notifications 。
+
+35号最终本地验证：两变体各37项单测通过、构建/Lint0错误（Lab49/online92警告），源码/Manifest/APK权限与release隔离、v2签名审计通过。未知窗口自检和实机恢复/通知检查待安装后记录，真实反复故障的两次自动重试及长期后台仍未验收。
+lifeos-lab-v0.4.4.apk SHA256 87be89578bd79448a63dfb8fd30393f56b6190e89d8364f454e8b0e91273ca11
+lifeos-online-v0.4.4.apk SHA256 4734a1021b4144f1b11f08b1ee2ea18b026c15c2f5c2bcd6d26a12baf04b490f
+
+35号实机：首次USB安装被系统取消，用户明确同意重试后Success，核对versionCode35。检查旧日志确认EVENT_FAULT之后无用户主动结束记录，仅显式恢复故障暂停的现有任务，CURRENT_TASK_RESUMED；计划ACTIVE、服务/使用访问/精确闹钟正常，未改变日程或截止时间。未知包元数据自检UNKNOWN_WINDOW_RELEASE_PASSED。
+
+使用此前已选择的TEST_APP_1（普通、managed=true、allowed=false、protected=false）显式启动后，诊断OVERLAY_ATTACHED，用户观察约10秒确认“专注画面保持住了”。这是一次真实目标短观察，不是20次成功率、长待机或自动故障恢复的全过程验收。系统通知持续标记已实现；Android14+仍可单独划除，通知划除本身无停止会话回调。
