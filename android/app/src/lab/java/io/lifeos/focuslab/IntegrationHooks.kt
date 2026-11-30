@@ -16,6 +16,8 @@ object IntegrationHooks {
     fun resume(context: Context) { if (LabStore(context).session()?.planned == true) LabStore(context).stop("OFFLINE_VARIANT") }
     fun tick(context: Context) { if (LabStore(context).session()?.planned == true) LabStore(context).stop("OFFLINE_VARIANT") }
     fun system(context: Context, action: String?) = Unit
+    fun maintainExecution(service: FocusAccessibilityService, active: Boolean) = Unit
+    fun executionStatus() = "OFFLINE_LAB"
     fun stopping(context: Context, code: String, planned: Boolean) = Unit
     fun allows(context: Context, packageName: String): Boolean = false
     fun debug(context: Context, intent: Intent): String? = null

@@ -118,6 +118,7 @@ class OnlineActivity : ComponentActivity() {
             Text("上传目的地：$destination")
             Row { Checkbox(plans.prefs.getBoolean("usage_upload", false), { setting("usage_upload", it); if (it) SyncWork.request(this@OnlineActivity, true) }, enabled = enabled && credentials != null); Text("允许上传日汇总（含按应用时长）") }
             val google = GoogleAuthorization.isGoogle(credentials)
+            if (google && plans.prefs.getBoolean("usage_details", false)) Text("本机详细时段已开启；Google当前仅上传日汇总，详细时段仍只保存在手机。")
             Row { Checkbox(plans.prefs.getBoolean("usage_details_upload", false), { setting("usage_details_upload", it) }, enabled = !google && enabled && plans.prefs.getBoolean("usage_upload", false) && plans.prefs.getBoolean("usage_details", false)); Text(if (google) "Google详细轨迹待历史策略记录适配，当前不上传" else "另外允许上传详细区间") }
             Row { listOf(1, 7, 30).forEach { days -> FilterChip(selected = plans.prefs.getInt("usage_retention", 7) == days, onClick = { plans.prefs.edit().putInt("usage_retention", days).putBoolean("usage_prune_enabled", true).apply(); revision++ }, label = { Text("本地保留${days}天") }) } }
             if (google) Text("点击保留天数启用本机自动清理。Google表内历史记录不会自动删除。")

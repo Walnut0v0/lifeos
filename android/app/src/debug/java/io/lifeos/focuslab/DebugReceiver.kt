@@ -10,6 +10,10 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "runtime_diagnostics" -> {
+                    resultData = org.json.JSONObject().put("continuity", FocusAccessibilityService.live?.continuitySnapshot() ?: org.json.JSONObject.NULL)
+                        .put("journal", org.json.JSONArray(RuntimeJournal.snapshot(context))).toString()
+                }
                 "budget_storage_self_test" -> {
                     val isolated = object : android.content.ContextWrapper(context) {
                         override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences =

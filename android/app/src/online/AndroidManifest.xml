@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries><package android:name="com.openai.chatgpt" /></queries>
     <application android:usesCleartextTraffic="false">
+        <service android:name=".FocusAccessibilityService" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Executes the user-enabled bounded focus session, foreground-app policy and timely release; only during active focus, with a visible focus notification." />
+        </service>
         <activity android:name=".OnlineActivity" android:exported="false" />
         <activity android:name=".GoogleConnectActivity" android:exported="false" />
     </application>

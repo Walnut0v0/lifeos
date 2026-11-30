@@ -8,6 +8,7 @@ import android.os.SystemClock
 object ForegroundProbe {
     var enabledUntilElapsed = 0L
     private val current = ForegroundContinuity()
+    fun confirmedAt(packageName: String) = current.confirmedAt(packageName)
     fun resetCurrent() = current.reset()
     /** Only the current foreground, queried during opted-in focus or armed automatic execution. */
     fun observeCurrent(context: Context): String? {
@@ -22,7 +23,8 @@ object ForegroundProbe {
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
                 when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> event.packageName?.let { current.resumed(it) }
+                    UsageEvents.Event.ACTIVITY_RESUMED -> event.packageName?.let { current.resumed(it, event.timeStamp) }
+                    UsageEvents.Event.USER_INTERACTION -> event.packageName?.let { current.interacted(it, event.timeStamp) }
                     UsageEvents.Event.ACTIVITY_PAUSED -> event.packageName?.let { current.paused(it) }
                     UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> current.reset()
                 }

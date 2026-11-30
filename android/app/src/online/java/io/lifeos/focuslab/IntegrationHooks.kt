@@ -65,7 +65,12 @@ object IntegrationHooks {
         PlanRuntime.reconcile(context, true)
         if (action != "PLAN_BOUNDARY" && action != "START" && action != "END") SyncWork.request(context)
     }
-    fun stopping(context: Context, code: String, planned: Boolean) = PlanRuntime.stopping(context, code, planned)
+    fun stopping(context: Context, code: String, planned: Boolean) {
+        FocusExecution.end(FocusAccessibilityService.live)
+        PlanRuntime.stopping(context, code, planned)
+    }
+    fun maintainExecution(service: FocusAccessibilityService, active: Boolean) = FocusExecution.update(service, active)
+    fun executionStatus() = FocusExecution.status
     fun allows(context: Context, packageName: String) = ChangeAccess.allows(packageName)
     fun focusVisible(context: Context) = FocusArrival.visible(context)
     fun widgetHint(context: Context): String {

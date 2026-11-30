@@ -22,6 +22,18 @@ class FocusAccessibilityService : AccessibilityService() {
     private lateinit var store: LabStore
     private var foreground: String? = null
     private var foregroundAt = 0L
+    private var lastOrdinaryPackage: String? = null
+    private var partialSystemUi = false
+    private var protectedAtWall = 0L
+    private var latestWindowTime = 0L
+    private var staleEvents = 0L
+    private var maxEventDelay = 0L
+    private var lastStaleReport = 0L
+    private var pulse: ExecutionPulse? = null
+    fun continuitySnapshot() = org.json.JSONObject().put("stale_events", staleEvents).put("max_event_delay_ms", maxEventDelay)
+        .put("confirmation_after_system_ui", lastOrdinaryPackage?.let { ForegroundProbe.confirmedAt(it) > protectedAtWall } ?: false)
+        .put("system_ui_partial", partialSystemUi).put("candidate_matches_previous", ForegroundProbe.observeCurrent(this) == lastOrdinaryPackage)
+        .put("execution_foreground", IntegrationHooks.executionStatus()).put("overlay_attached", overlay?.isAttachedToWindow == true)
     private var overlay: View? = null
     private var overlayRing: FocusRingView? = null
     private var overlayAt = 0L
@@ -32,12 +44,15 @@ class FocusAccessibilityService : AccessibilityService() {
     private val recentActions = ArrayDeque<Long>()
     private val tick = object : Runnable {
         override fun run() {
+            pulse?.begin()
             try { reconcile() } catch (_: Exception) { store.stop("SERVICE_FAULT") }
+            finally { runCatching { val active = store.phase() == Phase.ACTIVE; pulse?.finish(active, EnforcementHealth.state(active, usageGranted(this@FocusAccessibilityService))) } }
             handler.postDelayed(this, 250)
         }
     }
     override fun onServiceConnected() {
         reference = java.lang.ref.WeakReference(this); store = LabStore(this)
+        pulse?.stop(); pulse = ExecutionPulse(this)
         store.log("SERVICE_CONNECTED")
         try { store.reschedule() } catch (_: Exception) { store.stop("CONNECT_FAULT") }
         handler.post(tick)
@@ -54,6 +69,17 @@ class FocusAccessibilityService : AccessibilityService() {
             store.log("OVERLAY_SELF_WINDOW_IGNORED")
             return
         }
+        val eventNow = SystemClock.uptimeMillis()
+        if (!ExecutionContinuityPolicy.freshWindow(eventNow, event.eventTime, latestWindowTime)) {
+            staleEvents++; maxEventDelay = maxOf(maxEventDelay, (eventNow - event.eventTime).coerceAtLeast(0))
+            if (eventNow - lastStaleReport > 5000) { lastStaleReport = eventNow; RuntimeJournal.record(this, "LATE_WINDOW_DROPPED", (eventNow - event.eventTime).coerceAtLeast(0)) }
+            // An old event cannot establish the present foreground or authorize enforcement.
+            foreground = null; foregroundAt = 0; partialSystemUi = false
+            EnforcementHealth.decision("STALE_WINDOW_EVENT")
+            clearOverlay("窗口事件已过时，等待新鲜前台信息")
+            return
+        }
+        latestWindowTime = event.eventTime
         // Only fixed roles/flags during a test; never persist package names, class names or UI text.
         if (store.phase() == Phase.ACTIVE) {
             val role = try {
@@ -81,6 +107,9 @@ class FocusAccessibilityService : AccessibilityService() {
             store.log("LAUNCHER_AUXILIARY_EVENT_TARGET_STILL_RESUMED")
             return
         }
+        partialSystemUi = pkg == "com.android.systemui" && !event.isFullScreen
+        protectedAtWall = if (partialSystemUi) System.currentTimeMillis() - (eventNow - event.eventTime) else 0
+        if (pkg != null && pkg != packageName && !AppCatalog(this).protected(pkg)) lastOrdinaryPackage = pkg
         foreground = pkg
         foregroundAt = SystemClock.elapsedRealtime()
         if (pkg != null && pkg != packageName) { lastExternalPackage = pkg; eventCount++ }
@@ -99,10 +128,19 @@ class FocusAccessibilityService : AccessibilityService() {
         getSystemService(PowerManager::class.java).isInteractive
     fun reconcile() {
         IntegrationHooks.tick(this)
+        pulse?.stage = "USAGE"
         val watch = IntegrationHooks.watchesForeground(this) || store.isWhitelistSession
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
+        if (observed != null && SystemUiRecoveryPolicy.mayReconfirm(partialSystemUi, phase == Phase.ACTIVE,
+                store.paused, unlocked(), observed == lastOrdinaryPackage && observed in store.blockedApps && !AppCatalog(this).protected(observed),
+                protectedAtWall, ForegroundProbe.confirmedAt(observed), System.currentTimeMillis())) {
+            foreground = observed; foregroundAt = SystemClock.elapsedRealtime(); partialSystemUi = false
+            RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_SYSTEM_UI")
+        }
+        pulse?.stage = "POLICY"
         val paused = store.paused
+        IntegrationHooks.maintainExecution(this, phase == Phase.ACTIVE)
         if (paused != lastPaused) {
             lastPaused = paused
             if (phase == Phase.ACTIVE && store.isWhitelistSession) store.notice()
@@ -124,6 +162,7 @@ class FocusAccessibilityService : AccessibilityService() {
         else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
         EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && (observed !in store.blockedApps || overlay?.isAttachedToWindow == true))
         overlayRing?.refresh()
+        pulse?.stage = "WIDGET"
         FocusWidgetProvider.tick(this)
         if (!store.isWhitelistSession && overlay != null && SystemClock.elapsedRealtime() - overlayAt > 10_000) store.stop("OVERLAY_SAFETY_TIMEOUT")
     }
@@ -277,6 +316,6 @@ class FocusAccessibilityService : AccessibilityService() {
         if (::store.isInitialized) store.stop("SERVICE_UNBOUND")
         shutdown(); return super.onUnbind(intent)
     }
-    private fun shutdown() { EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
+    private fun shutdown() { pulse?.stop(); pulse = null; IntegrationHooks.maintainExecution(this, false); EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastOrdinaryPackage = null; partialSystemUi = false; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
     override fun onDestroy() { shutdown(); super.onDestroy() }
 }

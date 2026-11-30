@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class LabStore(val context: Context) {
+    companion object { @Volatile private var cachedBoot = -1 }
     private val prefs = context.getSharedPreferences("lab", Context.MODE_PRIVATE)
     val isWhitelistSession: Boolean get() = prefs.getString("policy", "LAB") == "WHITELIST" && session() != null
     var whitelist: Set<String>
@@ -71,7 +72,10 @@ class LabStore(val context: Context) {
     var mode: String
         get() = prefs.getString("mode", "HOME") ?: "HOME"
         set(value) { stop("MODE_CHANGED"); prefs.edit().putString("mode", value).commit() }
-    fun boot(): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    fun boot(): Int {
+        if (cachedBoot >= 0) return cachedBoot
+        return Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).also { if (it >= 0) cachedBoot = it }
+    }
     fun session(): Session? = try {
         prefs.getString("session", null)?.let { raw ->
             require(prefs.getString("policy", "LAB") in setOf("LAB", "WHITELIST"))
@@ -164,6 +168,7 @@ class LabStore(val context: Context) {
         schedule(2, if (s.manual) s.elapsedEnd else s.end)
     }
     @Synchronized fun log(code: String, deltaMs: Long? = null) {
+        RuntimeJournal.record(context, code, deltaMs)
         // Codes are fixed by source; never pass exceptions, package names or UI content.
         val events = try { JSONArray(prefs.getString("events", "[]")) } catch (_: Exception) { JSONArray() }
         val next = JSONArray()
@@ -171,7 +176,7 @@ class LabStore(val context: Context) {
         next.put(JSONObject().put("at", System.currentTimeMillis()).put("code", code).apply { if (deltaMs != null) put("delta_ms", deltaMs) })
         prefs.edit().putString("events", next.toString()).apply()
     }
-    fun clearLogs() { prefs.edit().remove("events").commit() }
+    fun clearLogs() { prefs.edit().remove("events").commit(); RuntimeJournal.clear(context) }
     fun report(): String = JSONObject().put("version", BuildConfig.VERSION_NAME)
         .put("manual_category_count", AppRules(context).userCategories.size)
         .put("app_exception_count", AppRules(context).appOverrides.size)
@@ -188,6 +193,7 @@ class LabStore(val context: Context) {
         .put("ordinary_overlay_allowed", Settings.canDrawOverlays(context))
         .put("battery_optimization_exempt", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
         .put("foreground_service_running", ShortTestService.running)
+        .put("focus_execution_service", IntegrationHooks.executionStatus())
         .put("overlay_status", overlayStatus)
         .put("usage_assist_test_active", SystemClock.elapsedRealtime() < ForegroundProbe.enabledUntilElapsed)
         .put("usage_assist_opt_in", usageAssistOptIn)
@@ -199,17 +205,20 @@ class LabStore(val context: Context) {
         val j = JSONObject(prefs.getString("results", "{}") ?: "{}"); j.put(id, result)
         prefs.edit().putString("results", j.toString()).apply()
     }
-    fun notice() {
-        FocusWidgetProvider.update(context)
+    fun focusNotification(): Notification {
         val n = context.getSystemService(NotificationManager::class.java)
-        n.createNotificationChannel(NotificationChannel("lab", "专注测试及停止入口", NotificationManager.IMPORTANCE_LOW))
+        n.createNotificationChannel(NotificationChannel("lab", "专注状态与测试", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getBroadcast(context, 3, Intent(context, ScheduleReceiver::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
-        try { n.notify(1, Notification.Builder(context, "lab").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        return Notification.Builder(context, "lab").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(if (paused) "本段暂停中" else if (isWhitelistSession) "正在专注 · ${session()?.let { FocusPresentation.range(it.start, it.end) }.orEmpty()}" else "LifeOS 测试已配置")
-            .setContentText(if (paused) "暂停结束自动继续；点此可提前继续或申请结束" else if (isWhitelistSession) "点此返回计时页，白名单应用可用" else "可随时打开应用或点击停止解除测试")
+            .setContentText(if (paused) "暂停结束自动继续；点此可提前继续或申请结束" else if (isWhitelistSession) "专注管控运行中 · 点此返回白名单与暂停入口" else "可随时打开应用或点击停止解除测试")
             .setOngoing(isWhitelistSession).setOnlyAlertOnce(true).setAutoCancel(false)
-            .setContentIntent(open).apply { if (!isWhitelistSession) addAction(Notification.Action.Builder(null, "停止所有测试", stop).build()) }.build()) }
+            .setContentIntent(open).apply { if (!isWhitelistSession) addAction(Notification.Action.Builder(null, "停止所有测试", stop).build()) }.build()
+    }
+    fun notice() {
+        FocusWidgetProvider.update(context)
+        try { context.getSystemService(NotificationManager::class.java).notify(1, focusNotification()) }
         catch (_: SecurityException) { log("NOTIFICATION_UNAVAILABLE") }
     }
 }
