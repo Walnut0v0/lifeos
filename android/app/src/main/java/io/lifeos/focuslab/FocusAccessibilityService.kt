@@ -91,8 +91,8 @@ class FocusAccessibilityService : AccessibilityService() {
                     pkg == null -> "UNKNOWN"
                     pkg == packageName -> "LAB"
                     pkg in store.blockedApps -> "TARGET"
-                    AppCatalog(this).isHome(pkg) -> "HOME"
-                    AppCatalog(this).protected(pkg) -> "PROTECTED"
+                    AppCatalog(this, store.isWhitelistSession).isHome(pkg) -> "HOME"
+                    AppCatalog(this, store.isWhitelistSession).protected(pkg) -> "PROTECTED"
                     else -> "OTHER"
                 }
             } catch (_: Exception) { "UNRESOLVED" }
@@ -101,7 +101,7 @@ class FocusAccessibilityService : AccessibilityService() {
         // Usage evidence is enabled only for a bounded Lab test or an opted-in focus session.
         // Full home events and all other protected/system windows still release immediately.
         val auxiliaryLauncherEvent = try {
-            if (overlay != null && pkg != null && !event.isFullScreen && store.phase() == Phase.ACTIVE && AppCatalog(this).isHome(pkg)) {
+            if (overlay != null && pkg != null && !event.isFullScreen && store.phase() == Phase.ACTIVE && AppCatalog(this, store.isWhitelistSession).isHome(pkg)) {
                 val decision = ForegroundProbe.decision(this, store.blockedApps)
                 store.log(decision)
                 decision == "ASSIST_TARGET_CONFIRMED"
@@ -113,7 +113,7 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         partialSystemUi = pkg == "com.android.systemui" && !event.isFullScreen
         protectedAtWall = if (partialSystemUi) System.currentTimeMillis() - (eventNow - event.eventTime) else 0
-        if (pkg != null && pkg != packageName && (!AppCatalog(this).protected(pkg) || settingsBlocked(pkg))) lastOrdinaryPackage = pkg
+        if (pkg != null && pkg != packageName && (!AppCatalog(this, store.isWhitelistSession).protected(pkg) || settingsBlocked(pkg))) lastOrdinaryPackage = pkg
         foreground = pkg
         foregroundAt = SystemClock.elapsedRealtime()
         if (pkg != null && pkg != packageName) { lastExternalPackage = pkg; eventCount++ }
@@ -137,7 +137,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
         if (observed != null && SystemUiRecoveryPolicy.mayReconfirm(partialSystemUi, phase == Phase.ACTIVE,
-                store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed)) && (!AppCatalog(this).protected(observed) || settingsBlocked(observed)),
+                store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed)) && (!AppCatalog(this, store.isWhitelistSession).protected(observed) || settingsBlocked(observed)),
                 protectedAtWall, ForegroundProbe.confirmedAt(observed), System.currentTimeMillis())) {
             foreground = observed; foregroundAt = SystemClock.elapsedRealtime(); partialSystemUi = false
             RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_SYSTEM_UI")
@@ -182,19 +182,19 @@ class FocusAccessibilityService : AccessibilityService() {
             EnforcementHealth.decision(when {
                 store.paused -> "ALLOW_PAUSE"
                 pkg == packageName -> "ALLOW_SELF"
-                AppCatalog(this).protected(pkg) -> "ALLOW_PROTECTED"
+                AppCatalog(this, store.isWhitelistSession).protected(pkg) -> "ALLOW_PROTECTED"
                 pkg in store.whitelist -> "ALLOW_WHITELIST"
                 IntegrationHooks.allows(this, pkg) -> "ALLOW_TEMPORARY"
                 else -> "ALLOW_UNMANAGED"
             })
             val reason = when {
                 pkg == packageName -> "已返回 LifeOS 页面，覆盖层已撤下"
-                AppCatalog(this).protected(pkg) -> "收到系统或受保护应用窗口事件，已让出画面；计时仍继续"
+                AppCatalog(this, store.isWhitelistSession).protected(pkg) -> "收到系统或受保护应用窗口事件，已让出画面；计时仍继续"
                 else -> "收到未选中应用的窗口事件，已让出画面；计时仍继续"
             }
             clearOverlay(reason); return
         }
-        if (!restrictedSettings && !FocusPolicy.shouldBlock(true, true, AppCatalog(this).protected(pkg), unlocked())) { EnforcementHealth.decision("TARGET_PROTECTED"); clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
+        if (!restrictedSettings && !FocusPolicy.shouldBlock(true, true, AppCatalog(this, store.isWhitelistSession).protected(pkg), unlocked())) { EnforcementHealth.decision("TARGET_PROTECTED"); clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
         if (!restrictedSettings && store.isWhitelistSession && !WhitelistPolicy.blocks(true, pkg in store.managedApps, pkg in store.whitelist, false, unlocked())) { clearOverlay("此应用可正常使用"); return }
         val now = SystemClock.elapsedRealtime()
         if (overlay != null) return
@@ -222,7 +222,7 @@ class FocusAccessibilityService : AccessibilityService() {
     }
     fun canPresentPlannedFocus(): Boolean = try {
         val pkg = foreground
-        val safe = pkg != null && (pkg == packageName || AppCatalog(this).isHome(pkg) || !AppCatalog(this).protected(pkg))
+        val safe = pkg != null && (pkg == packageName || AppCatalog(this, store.isWhitelistSession).isHome(pkg) || !AppCatalog(this, store.isWhitelistSession).protected(pkg))
         FocusArrivalPolicy.shouldRequest(store.phase() == Phase.ACTIVE && store.session()?.planned == true,
             store.paused, unlocked(), safe && pkg == ForegroundProbe.observeCurrent(this), store.focusKey, "")
     } catch (_: Exception) { false }
@@ -236,7 +236,7 @@ class FocusAccessibilityService : AccessibilityService() {
     }
     fun recoveryReady(): Boolean = try {
         val pkg = foreground
-        unlocked() && pkg != null && AppCatalog(this).known(pkg) && ForegroundProbe.observeCurrent(this) == pkg
+        unlocked() && pkg != null && AppCatalog(this, store.isWhitelistSession).known(pkg) && ForegroundProbe.observeCurrent(this) == pkg
     } catch (_: Exception) { false }
     fun recheckForeground() { try { enforce(null) } catch (_: Exception) { store.stop("FOREGROUND_RECHECK_FAULT") } }
     private fun showOverlay() {

@@ -63,3 +63,6 @@ ExecutionContinuityPolicy在事件入口以uptime拒绝积压/逆序窗口；旧
 
 ## v0.4.10 设置入口的页面级判定
 SettingsEntryCatalog解析公开Settings Intent的根组件、alias与控制组件，SettingsEntryPolicy以控制优先判断。在ForegroundContinuity只携带已验证设置包的Activity类名；切换、暂停、监测间断或撤权丢弃。AS使用此精确首页判定作为单独例外，不把设置整包加入managed。根组件与控制组件冲突或不识别时放行，保护系统最终控制；周期检查在页面改变时及时撤层。
+
+## v0.4.11 预装应用逐项许可
+AppRules.managedSystemApps默认空，写入前要求系统且可启动、非关键角色并校验全部所选项目，保存明确单应用关闭例外。AppCatalog默认保护系统应用，只有正式白名单扫描/执行显式manageSelectedSystem=true时才使用许可；Lab独立路径默认不受影响。PlanRuntime.prepare及手动正式专注刷新managed快照，普通策略继续以关键保护和单应用例外优先。配置拒绝不停止会话。

@@ -95,7 +95,7 @@ import kotlinx.coroutines.withContext
                                     loading = true
                                     try {
                                         val prepared = withContext(Dispatchers.IO) {
-                                            val catalog = AppCatalog(activity); val list = catalog.apps()
+                                            val catalog = AppCatalog(activity, manageSelectedSystem = true); val list = catalog.apps()
                                             list to list.filterNot { catalog.protected(it.packageName) }.map { it.packageName }.toSet()
                                         }
                                         store.startWhitelist(value * 60_000, prepared.second, prepared.first)

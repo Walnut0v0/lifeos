@@ -18,6 +18,7 @@ import androidx.core.graphics.drawable.toBitmap
     var message by remember { mutableStateOf("") }
     val user = remember(revision, apps) { rules.userCategories }
     val overrides = remember(revision, apps) { rules.appOverrides }
+    val managedSystem = remember(revision, apps) { rules.managedSystemApps }
     val categories = remember(revision, apps) { rules.allowedCategories }
     val classified = apps.associateWith { AppClassifier.classify(it.packageName, it.name, it.category, user[it.packageName]) }
     fun edit(action: () -> Unit) {
@@ -39,10 +40,11 @@ import androidx.core.graphics.drawable.toBitmap
                 group.forEach { app ->
                     val classification = classified.getValue(app)
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(app.packageName in selected, onCheckedChange = { checked -> edit { rules.setAppOverride(app.packageName, checked) } })
+                        Checkbox(app.packageName in selected, enabled = !app.system || app.packageName in managedSystem, onCheckedChange = { checked -> edit { rules.setAppOverride(app.packageName, checked) } })
                         Image(remember(app.packageName) { app.icon.toBitmap(64, 64).asImageBitmap() }, null, Modifier.size(32.dp))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(app.name)
+                            if (app.system) Text(if (app.packageName in managedSystem) "专注时按白名单限制" else "受保护的系统应用", style = MaterialTheme.typography.labelSmall)
                             Text(classification.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val override = overrides[app.packageName]
                             if (override != null) Text(if (override) "单独允许" else "单独关闭", style = MaterialTheme.typography.labelSmall)

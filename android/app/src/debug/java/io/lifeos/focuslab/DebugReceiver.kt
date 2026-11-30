@@ -10,11 +10,22 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "set_managed_system_apps" -> {
+                    try {
+                    val raw = intent.getStringExtra("selection") ?: error("SELECTION_REQUIRED")
+                    require(raw.length <= 16000)
+                    val array = org.json.JSONArray(String(android.util.Base64.decode(raw, android.util.Base64.DEFAULT), Charsets.UTF_8))
+                    val packages = (0 until array.length()).map { array.getString(it) }.toSet()
+                    AppRules(context).setManagedSystemApps(packages)
+                    IntegrationHooks.resume(context)
+                    resultData = "SYSTEM_APP_SELECTION_SAVED_COUNT_" + packages.size
+                    } catch (_: Exception) { resultData = "SYSTEM_APP_SELECTION_REJECTED_NO_SESSION_STOP" }
+                }
                 "system_app_review" -> {
                     val pending = goAsync()
                     Thread {
                         try {
-                            val catalog = AppCatalog(context)
+                            val catalog = AppCatalog(context, manageSelectedSystem = true)
                             val rules = AppRules(context)
                             val settings = SettingsEntryCatalog.entries(context).packageName
                             val dialer = context.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
@@ -31,7 +42,7 @@ class DebugReceiver : BroadcastReceiver() {
                                 }
                                 org.json.JSONObject().put("label", app.name).put("package", app.packageName)
                                     .put("category", rules.classification(app).category.title).put("safety_role", role)
-                                    .put("whitelist_allowed", app.packageName in store.whitelist).put("system_protected", true)
+                                    .put("whitelist_allowed", app.packageName in store.whitelist).put("system_protected", catalog.protected(app.packageName)).put("selected_for_management", app.packageName in rules.managedSystemApps)
                             }
                             pending.setResultData(org.json.JSONArray(result).toString())
                         } catch (_: Exception) { pending.setResultData("CATALOG_REVIEW_UNAVAILABLE") }

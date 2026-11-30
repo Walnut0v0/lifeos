@@ -39,7 +39,7 @@ class LabStore(val context: Context) {
         require(duration in 1000..FocusPolicy.MAX_DURATION)
         require(FocusAccessibilityService.live != null) { "请先开启应用识别服务" }
         require(usageGranted(context)) { "请先允许前台应用识别" }
-        val catalog = AppCatalog(context)
+        val catalog = AppCatalog(context, manageSelectedSystem = true)
         val apps = appSnapshot ?: catalog.apps()
         val managed = managedSnapshot ?: apps.filterNot { catalog.protected(it.packageName) }.map { it.packageName }.toSet()
         if (session() != null) stop("WHITELIST_REPLACED")

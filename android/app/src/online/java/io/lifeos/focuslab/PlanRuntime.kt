@@ -105,7 +105,7 @@ object PlanRuntime {
     }
     private val catalogLock = Any()
     fun prepare(context: Context) = synchronized(catalogLock) {
-        val catalog = AppCatalog(context)
+        val catalog = AppCatalog(context, manageSelectedSystem = true)
         val apps = catalog.apps()
         AppRules(context).refresh(apps)
         val managed = apps.filterNot { catalog.protected(it.packageName) }.map { it.packageName }.toSet()
