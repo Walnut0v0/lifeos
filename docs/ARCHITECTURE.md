@@ -60,3 +60,6 @@ FocusWidgetProvider使用原生RemoteViews与128px圆环，只展示通用时段
 
 ## v0.4.8 执行连续性
 ExecutionContinuityPolicy在事件入口以uptime拒绝积压/逆序窗口；旧事件不提供现在的前台依据。FocusExecution只复用既有无障碍服务做已授权的有限专注foreground工作，按flavor隔离specialUse。RuntimeJournal与原100条窗口ring独立，异步批量保存固定关键状态；ExecutionPulse用uptime检测清醒调度间断并将本进程主线程栈就地归为固定类别，不保存原栈。FOREGROUND_SERVICE_SPECIAL_USE并不绕过后台启动限制或系统强停，失败受预算限制。BOOT_COUNT缓存仅进程内。
+
+## v0.4.10 设置入口的页面级判定
+SettingsEntryCatalog解析公开Settings Intent的根组件、alias与控制组件，SettingsEntryPolicy以控制优先判断。在ForegroundContinuity只携带已验证设置包的Activity类名；切换、暂停、监测间断或撤权丢弃。AS使用此精确首页判定作为单独例外，不把设置整包加入managed。根组件与控制组件冲突或不识别时放行，保护系统最终控制；周期检查在页面改变时及时撤层。

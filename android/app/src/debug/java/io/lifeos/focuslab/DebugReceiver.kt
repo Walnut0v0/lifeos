@@ -10,6 +10,43 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "system_app_review" -> {
+                    val pending = goAsync()
+                    Thread {
+                        try {
+                            val catalog = AppCatalog(context)
+                            val rules = AppRules(context)
+                            val settings = SettingsEntryCatalog.entries(context).packageName
+                            val dialer = context.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
+                            val ime = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).inputMethodList.map { it.packageName }.toSet()
+                            val result = catalog.apps().filter { it.system }.map { app ->
+                                val role = when {
+                                    app.packageName == context.packageName -> "SELF"
+                                    app.packageName == settings -> "SETTINGS"
+                                    app.packageName == dialer -> "PHONE"
+                                    app.packageName in ime -> "INPUT_METHOD"
+                                    catalog.isHome(app.packageName) -> "HOME"
+                                    app.packageName.contains("systemmanager") || app.packageName.contains("permissioncontroller") || app.packageName.contains("packageinstaller") || app.packageName == "com.android.systemui" -> "SYSTEM_CONTROL"
+                                    else -> "REVIEW"
+                                }
+                                org.json.JSONObject().put("label", app.name).put("package", app.packageName)
+                                    .put("category", rules.classification(app).category.title).put("safety_role", role)
+                                    .put("whitelist_allowed", app.packageName in store.whitelist).put("system_protected", true)
+                            }
+                            pending.setResultData(org.json.JSONArray(result).toString())
+                        } catch (_: Exception) { pending.setResultData("CATALOG_REVIEW_UNAVAILABLE") }
+                        finally { pending.finish() }
+                    }.start()
+                    return
+                }
+                "open_settings_entry_test" -> {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    resultData = "SETTINGS_ENTRY_OPEN_REQUESTED"
+                }
+                "open_own_app_control_test" -> {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    resultData = "OWN_SYSTEM_CONTROL_OPEN_REQUESTED"
+                }
                 "runtime_diagnostics" -> {
                     resultData = org.json.JSONObject().put("continuity", FocusAccessibilityService.live?.continuitySnapshot() ?: org.json.JSONObject.NULL)
                         .put("journal", org.json.JSONArray(RuntimeJournal.snapshot(context))).toString()

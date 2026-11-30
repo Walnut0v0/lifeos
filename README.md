@@ -2,7 +2,7 @@
 
 个人 Android 专注管理应用，与 LifeOS 日程规划联动，根据任务自动开始/结束专注，按模式限制应用，并提供可审查的执行记录。
 
-当前开发分支 **v0.4.9-alpha**：保留计时主页、分类及白名单；新增独立online变体、受认证HTTPS同步、完整计划缓存与绝对时间调度、可选全天统计及ChatGPT计划调整入口。lab变体保持无INTERNET。
+当前开发分支 **v0.4.10-alpha**：保留计时主页、分类及白名单；新增独立online变体、受认证HTTPS同步、完整计划缓存与绝对时间调度、可选全天统计及ChatGPT计划调整入口。lab变体保持无INTERNET。
 
 项目已迁到 `D:/document/10.others/lifeos`，包括Git历史、工具链、缓存和交付物。[项目布局](docs/PROJECT_LAYOUT.md)、[在线版操作及接入](docs/ONLINE_SETUP.md)、[本轮验证](tests/ONLINE_VERIFICATION.md)。Google drive.file授权与私有交换表已完成真机联通：模式/同步状态写入读回、两段20秒计划自动执行与空计划取消通过。仍需锁屏/断网/后台和统计验收；main不自动合并。[Google接入说明](docs/GOOGLE_CONNECTION.md)。
 
@@ -35,3 +35,6 @@
 
 ## v0.4.9 执行连续性修复
 修复SystemUI过渡造成最后窗口与实际受限前台冲突后不恢复的路径；在线识别服务在有效专注中执行真实foreground工作，增加旧事件门槛与独立限量故障记录。上传提示明确本机详细与云端日汇总，Google详细上传仍未接通。[证据、失败复测与最终结果](tests/CONTINUITY_VERIFICATION.md)。40号已安装，一次用户确认恢复通过，长期待机和20次全场景仍未验收。
+
+## v0.4.10 普通设置入口
+已确证设置首页加入正式专注入口限制，授权/撤权/应用详情等系统控制页面与未知页面继续保护；不全包禁用设置，也不扩大其它系统软件范围。[构建与实机对照](tests/SETTINGS_ENTRY_VERIFICATION.md)。

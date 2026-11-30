@@ -33,7 +33,9 @@ class FocusAccessibilityService : AccessibilityService() {
     fun continuitySnapshot() = org.json.JSONObject().put("stale_events", staleEvents).put("max_event_delay_ms", maxEventDelay)
         .put("confirmation_after_system_ui", lastOrdinaryPackage?.let { ForegroundProbe.confirmedAt(it) > protectedAtWall } ?: false)
         .put("system_ui_partial", partialSystemUi).put("candidate_matches_previous", ForegroundProbe.observeCurrent(this) == lastOrdinaryPackage)
+        .put("settings_root_blocked", settingsBlocked(foreground)).put("settings_controls_resolved", SettingsEntryCatalog.entries(this).controls.isNotEmpty())
         .put("execution_foreground", IntegrationHooks.executionStatus()).put("overlay_attached", overlay?.isAttachedToWindow == true)
+    private fun settingsBlocked(pkg: String?) = SettingsEntryCatalog.isSettings(this, pkg) && SettingsEntryCatalog.blocks(this, store, pkg, unlocked())
     private var overlay: View? = null
     private var overlayRing: FocusRingView? = null
     private var overlayAt = 0L
@@ -80,6 +82,8 @@ class FocusAccessibilityService : AccessibilityService() {
             return
         }
         latestWindowTime = event.eventTime
+        // Only the public Activity component of the verified Settings package is read by UsageStats.
+        if (SettingsEntryCatalog.isSettings(this, pkg)) ForegroundProbe.observeCurrent(this, force = true)
         // Only fixed roles/flags during a test; never persist package names, class names or UI text.
         if (store.phase() == Phase.ACTIVE) {
             val role = try {
@@ -109,7 +113,7 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         partialSystemUi = pkg == "com.android.systemui" && !event.isFullScreen
         protectedAtWall = if (partialSystemUi) System.currentTimeMillis() - (eventNow - event.eventTime) else 0
-        if (pkg != null && pkg != packageName && !AppCatalog(this).protected(pkg)) lastOrdinaryPackage = pkg
+        if (pkg != null && pkg != packageName && (!AppCatalog(this).protected(pkg) || settingsBlocked(pkg))) lastOrdinaryPackage = pkg
         foreground = pkg
         foregroundAt = SystemClock.elapsedRealtime()
         if (pkg != null && pkg != packageName) { lastExternalPackage = pkg; eventCount++ }
@@ -133,7 +137,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
         if (observed != null && SystemUiRecoveryPolicy.mayReconfirm(partialSystemUi, phase == Phase.ACTIVE,
-                store.paused, unlocked(), observed == lastOrdinaryPackage && observed in store.blockedApps && !AppCatalog(this).protected(observed),
+                store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed)) && (!AppCatalog(this).protected(observed) || settingsBlocked(observed)),
                 protectedAtWall, ForegroundProbe.confirmedAt(observed), System.currentTimeMillis())) {
             foreground = observed; foregroundAt = SystemClock.elapsedRealtime(); partialSystemUi = false
             RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_SYSTEM_UI")
@@ -156,11 +160,12 @@ class FocusAccessibilityService : AccessibilityService() {
             lastPhase = phase
         }
         // Unlock can happen within one active phase: use continuous usage evidence, not a stale window event.
-        if (phase == Phase.ACTIVE && overlay == null && observed != null && observed == foreground && observed in store.blockedApps) enforce(null)
+        if (phase == Phase.ACTIVE && overlay == null && observed != null && observed == foreground && (observed in store.blockedApps || settingsBlocked(observed))) enforce(null)
+        if (SettingsEntryCatalog.isSettings(this, foreground) && !settingsBlocked(foreground)) clearOverlay("系统控制或未知设置页面保持放行")
         if (phase != Phase.ACTIVE) clearOverlay("计时已结束或测试已停止")
         else if (!unlocked()) clearOverlay("手机已锁屏或屏幕已关闭，已让出画面")
         else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
-        EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && (observed !in store.blockedApps || overlay?.isAttachedToWindow == true))
+        EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && ((observed !in store.blockedApps && !settingsBlocked(observed)) || overlay?.isAttachedToWindow == true))
         overlayRing?.refresh()
         pulse?.stage = "WIDGET"
         FocusWidgetProvider.tick(this)
@@ -172,7 +177,8 @@ class FocusAccessibilityService : AccessibilityService() {
         if (pkg == null) { EnforcementHealth.decision("UNKNOWN_WINDOW"); clearOverlay("收到无法识别所属应用的窗口事件，已让出画面"); return }
         if (!unlocked()) { EnforcementHealth.decision("LOCKED_OR_SCREEN_OFF"); clearOverlay("手机已锁屏或屏幕已关闭，已让出画面"); return }
         if (store.phase() != Phase.ACTIVE) { EnforcementHealth.decision("NO_ACTIVE_SESSION"); clearOverlay("计时已结束或测试已停止"); return }
-        if (pkg !in store.blockedApps) {
+        val restrictedSettings = settingsBlocked(pkg)
+        if (!restrictedSettings && pkg !in store.blockedApps) {
             EnforcementHealth.decision(when {
                 store.paused -> "ALLOW_PAUSE"
                 pkg == packageName -> "ALLOW_SELF"
@@ -188,8 +194,8 @@ class FocusAccessibilityService : AccessibilityService() {
             }
             clearOverlay(reason); return
         }
-        if (!FocusPolicy.shouldBlock(true, true, AppCatalog(this).protected(pkg), unlocked())) { EnforcementHealth.decision("TARGET_PROTECTED"); clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
-        if (store.isWhitelistSession && !WhitelistPolicy.blocks(true, pkg in store.managedApps, pkg in store.whitelist, false, unlocked())) { clearOverlay("此应用可正常使用"); return }
+        if (!restrictedSettings && !FocusPolicy.shouldBlock(true, true, AppCatalog(this).protected(pkg), unlocked())) { EnforcementHealth.decision("TARGET_PROTECTED"); clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
+        if (!restrictedSettings && store.isWhitelistSession && !WhitelistPolicy.blocks(true, pkg in store.managedApps, pkg in store.whitelist, false, unlocked())) { clearOverlay("此应用可正常使用"); return }
         val now = SystemClock.elapsedRealtime()
         if (overlay != null) return
         if (now - lastAction < 800) {
@@ -202,6 +208,7 @@ class FocusAccessibilityService : AccessibilityService() {
         recentActions.addLast(now); lastAction = now
         EnforcementHealth.decision("BLOCK_ATTEMPT")
         store.log("BLOCK_ATTEMPT")
+        if (restrictedSettings) store.log("SETTINGS_ENTRY_BLOCKED")
         when (if (store.isWhitelistSession) "OVERLAY" else store.mode) {
             "HOME" -> {
                 val success = performGlobalAction(GLOBAL_ACTION_HOME)

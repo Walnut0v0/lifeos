@@ -8,13 +8,14 @@ import android.os.SystemClock
 object ForegroundProbe {
     var enabledUntilElapsed = 0L
     private val current = ForegroundContinuity()
+    fun settingsActivity(context: Context): String? = if (SettingsEntryCatalog.isSettings(context, current.candidate)) current.settingsActivity else null
     fun confirmedAt(packageName: String) = current.confirmedAt(packageName)
     fun resetCurrent() = current.reset()
     /** Only the current foreground, queried during opted-in focus or armed automatic execution. */
-    fun observeCurrent(context: Context): String? {
+    fun observeCurrent(context: Context, force: Boolean = false): String? {
         if (!usageGranted(context)) { resetCurrent(); return null }
         val elapsed = SystemClock.elapsedRealtime()
-        if (current.cached(elapsed)) return current.candidate
+        if (!force && current.cached(elapsed)) return current.candidate
         val now = System.currentTimeMillis()
         val begin = current.begin(now, elapsed)
         return try {
@@ -23,7 +24,7 @@ object ForegroundProbe {
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
                 when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> event.packageName?.let { current.resumed(it, event.timeStamp) }
+                    UsageEvents.Event.ACTIVITY_RESUMED -> event.packageName?.let { current.resumed(it, event.timeStamp, if (SettingsEntryCatalog.isSettings(context, it)) event.className else null) }
                     UsageEvents.Event.USER_INTERACTION -> event.packageName?.let { current.interacted(it, event.timeStamp) }
                     UsageEvents.Event.ACTIVITY_PAUSED -> event.packageName?.let { current.paused(it) }
                     UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> current.reset()
