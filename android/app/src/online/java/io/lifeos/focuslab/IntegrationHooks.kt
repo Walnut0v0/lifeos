@@ -18,6 +18,13 @@ import org.json.JSONObject
 
 object IntegrationHooks {
     private val catalogExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private fun requestSync(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        catalogExecutor.execute {
+            try { SyncWork.request(app, force) }
+            catch (_: Exception) { LabStore(app).log("SYNC_SCHEDULING_FAILED") }
+        }
+    }
     private fun refreshCatalog(context: Context) {
         val app = context.applicationContext
         catalogExecutor.execute {
@@ -36,7 +43,7 @@ object IntegrationHooks {
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(receiver, filter)
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { SyncWork.request(app) }
+            override fun onAvailable(network: Network) { requestSync(app) }
         })
         val packages = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) { refreshCatalog(context) }
@@ -47,14 +54,17 @@ object IntegrationHooks {
         }
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(packages, packageFilter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(packages, packageFilter)
-        SyncWork.schedule(app)
+        catalogExecutor.execute {
+            try { SyncWork.schedule(app) }
+            catch (_: Exception) { LabStore(app).log("SYNC_SCHEDULING_FAILED") }
+        }
         initialized = true
     }
     fun resume(context: Context) {
         initialize(context)
         refreshCatalog(context)
         PlanRuntime.reconcile(context, true)
-        SyncWork.request(context, ChangeAccess.returned())
+        requestSync(context, ChangeAccess.returned())
     }
     fun tick(context: Context) {
         initialize(context); PlanRuntime.tick(context)
@@ -63,13 +73,17 @@ object IntegrationHooks {
     fun system(context: Context, action: String?) {
         initialize(context)
         PlanRuntime.reconcile(context, true)
-        if (action != "PLAN_BOUNDARY" && action != "START" && action != "END") SyncWork.request(context)
+        if (action != "PLAN_BOUNDARY" && action != "START" && action != "END") requestSync(context)
     }
     fun stopping(context: Context, code: String, planned: Boolean) {
+        ExecutionGuard.cancel(context)
         FocusExecution.end(FocusAccessibilityService.live)
         PlanRuntime.stopping(context, code, planned)
     }
-    fun maintainExecution(service: FocusAccessibilityService, active: Boolean) = FocusExecution.update(service, active)
+    fun maintainExecution(service: FocusAccessibilityService, active: Boolean) {
+        FocusExecution.update(service, active)
+        if (active) ExecutionGuard.update(service) else ExecutionGuard.cancel(service)
+    }
     fun executionStatus() = FocusExecution.status
     fun allows(context: Context, packageName: String) = ChangeAccess.allows(packageName)
     fun focusVisible(context: Context) = FocusArrival.visible(context)
@@ -107,6 +121,7 @@ object IntegrationHooks {
         TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("管理计划 · 同步与复盘") }
     }
     fun debug(context: Context, intent: Intent): String? = when (intent.getStringExtra("operation")) {
+        "execution_guard_status" -> ExecutionGuard.snapshot().toString()
         "arrival_retest" -> {
             val store = LabStore(context)
             require(store.phase() == Phase.ACTIVE && store.session()?.planned == true && !store.paused)
@@ -138,7 +153,7 @@ object IntegrationHooks {
             PlanRuntime.reconcile(context, true)
             "AUTO_EXECUTION_UPDATED"
         }
-        "online_sync" -> { SyncWork.request(context, true); "SYNC_QUEUED" }
+        "online_sync" -> { requestSync(context, true); "SYNC_QUEUED" }
         "online_resume_current" -> {
             // Same explicit action as the visible "恢复本段计划执行" button, guarded by DUMP in debug.
             val plans = PlanStore(context)

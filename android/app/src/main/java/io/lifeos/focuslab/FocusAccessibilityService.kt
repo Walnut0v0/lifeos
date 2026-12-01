@@ -226,7 +226,9 @@ class FocusAccessibilityService : AccessibilityService() {
         EnforcementHealth.decision("BLOCK_ATTEMPT")
         store.log("BLOCK_ATTEMPT")
         if (restrictedSettings) store.log("SETTINGS_ENTRY_BLOCKED")
-        when (if (store.isWhitelistSession) "OVERLAY" else store.mode) {
+        // A known ordinary Settings homepage is exited instead of remaining underneath
+        // an overlay that a transient SystemUI window can legitimately remove.
+        when (if (restrictedSettings) "HOME" else if (store.isWhitelistSession) "OVERLAY" else store.mode) {
             "HOME" -> {
                 val success = performGlobalAction(GLOBAL_ACTION_HOME)
                 store.log(if (success) "HOME_REQUEST_ACCEPTED" else "HOME_REQUEST_FAILED", eventAt?.let { SystemClock.uptimeMillis() - it })

@@ -2,7 +2,7 @@
 
 个人 Android 专注管理应用，与 LifeOS 日程规划联动，根据任务自动开始/结束专注，按模式限制应用，并提供可审查的执行记录。
 
-当前开发分支 **v0.4.13-alpha**：保留计时主页、分类及白名单；新增独立online变体、受认证HTTPS同步、完整计划缓存与绝对时间调度、可选全天统计及ChatGPT计划调整入口。lab变体保持无INTERNET。
+当前开发分支 **v0.4.14-alpha**：保留计时主页、分类及白名单；新增独立online变体、受认证HTTPS同步、完整计划缓存与绝对时间调度、可选全天统计及ChatGPT计划调整入口。lab变体保持无INTERNET。
 
 项目已迁到 `D:/document/10.others/lifeos`，包括Git历史、工具链、缓存和交付物。[项目布局](docs/PROJECT_LAYOUT.md)、[在线版操作及接入](docs/ONLINE_SETUP.md)、[本轮验证](tests/ONLINE_VERIFICATION.md)。Google drive.file授权与私有交换表已完成真机联通：模式/同步状态写入读回、两段20秒计划自动执行与空计划取消通过。仍需锁屏/断网/后台和统计验收；main不自动合并。[Google接入说明](docs/GOOGLE_CONNECTION.md)。
 

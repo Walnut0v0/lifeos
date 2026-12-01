@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries><package android:name="com.openai.chatgpt" /></queries>
     <application android:usesCleartextTraffic="false">
+        <receiver android:name=".ExecutionGuardReceiver" android:exported="false" />
         <service android:name=".FocusAccessibilityService" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Executes the user-enabled bounded focus session, foreground-app policy and timely release; only during active focus, with a visible focus notification." />
