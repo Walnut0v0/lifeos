@@ -10,6 +10,7 @@ class ForegroundContinuity {
     private var resumedAt = 0L
     private var interactedAt = 0L
     fun confirmedAt(packageName: String) = if (candidate == packageName) maxOf(resumedAt, interactedAt) else 0
+    fun resumedAt(packageName: String) = if (candidate == packageName) resumedAt else 0
     val candidate: String? get() = state.candidate
     fun cached(nowElapsed: Long) = elapsed != 0L && nowElapsed >= elapsed && nowElapsed - elapsed < 1000
     fun begin(nowWall: Long, nowElapsed: Long): Long {

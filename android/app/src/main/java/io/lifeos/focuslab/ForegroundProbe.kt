@@ -10,6 +10,7 @@ object ForegroundProbe {
     private val current = ForegroundContinuity()
     fun settingsActivity(context: Context): String? = if (SettingsEntryCatalog.isSettings(context, current.candidate)) current.settingsActivity else null
     fun confirmedAt(packageName: String) = current.confirmedAt(packageName)
+    fun resumedAt(packageName: String) = current.resumedAt(packageName)
     fun resetCurrent() = current.reset()
     /** Only the current foreground, queried during opted-in focus or armed automatic execution. */
     fun observeCurrent(context: Context, force: Boolean = false): String? {

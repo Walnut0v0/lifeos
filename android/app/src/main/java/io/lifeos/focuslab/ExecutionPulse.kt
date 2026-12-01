@@ -11,6 +11,8 @@ class ExecutionPulse(context: Context) {
     private val app = context.applicationContext
     private val watcher = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var pulse = SystemClock.uptimeMillis()
+    @Volatile private var watcherPulse = SystemClock.uptimeMillis()
+    @Volatile private var observerGap = 0L
     @Volatile private var active = false
     @Volatile var stage = "IDLE"
     private var reportedStall = false
@@ -19,7 +21,14 @@ class ExecutionPulse(context: Context) {
     init {
         RuntimeJournal.initialize(app)
         watcher.scheduleWithFixedDelay({
-            val gap = SystemClock.uptimeMillis() - pulse
+            val now = SystemClock.uptimeMillis()
+            val observerDelay = now - watcherPulse
+            watcherPulse = now
+            if (active && observerDelay > ExecutionContinuityPolicy.PULSE_MAX_GAP) {
+                observerGap = observerDelay
+                RuntimeJournal.record(app, "OBSERVER_AWAKE_GAP", observerDelay)
+            }
+            val gap = now - pulse
             if (active && gap > ExecutionContinuityPolicy.PULSE_MAX_GAP && !reportedStall) {
                 reportedStall = true
                 val methods = runCatching { Looper.getMainLooper().thread.stackTrace.map { it.className + "." + it.methodName } }.getOrDefault(emptyList())
@@ -52,4 +61,10 @@ class ExecutionPulse(context: Context) {
         pulse = now; stage = "IDLE"
     }
     fun stop() { active = false; watcher.shutdownNow() }
+    fun snapshot(): org.json.JSONObject {
+        val now = SystemClock.uptimeMillis()
+        return org.json.JSONObject().put("main_pulse_age_ms", (now - pulse).coerceAtLeast(0))
+            .put("observer_pulse_age_ms", (now - watcherPulse).coerceAtLeast(0))
+            .put("last_observer_gap_ms", observerGap).put("stage", stage)
+    }
 }

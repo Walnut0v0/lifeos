@@ -29,12 +29,15 @@ class FocusAccessibilityService : AccessibilityService() {
     private var staleEvents = 0L
     private var maxEventDelay = 0L
     private var lastStaleReport = 0L
+    private var lostWindowPackage: String? = null
+    private var lostWindowAt = 0L
     private var pulse: ExecutionPulse? = null
     fun continuitySnapshot() = org.json.JSONObject().put("stale_events", staleEvents).put("max_event_delay_ms", maxEventDelay)
         .put("confirmation_after_system_ui", lastOrdinaryPackage?.let { ForegroundProbe.confirmedAt(it) > protectedAtWall } ?: false)
         .put("system_ui_partial", partialSystemUi).put("candidate_matches_previous", ForegroundProbe.observeCurrent(this) == lastOrdinaryPackage)
         .put("settings_root_blocked", settingsBlocked(foreground)).put("settings_controls_resolved", SettingsEntryCatalog.entries(this).controls.isNotEmpty())
         .put("execution_foreground", IntegrationHooks.executionStatus()).put("overlay_attached", overlay?.isAttachedToWindow == true)
+        .put("pulse", pulse?.snapshot() ?: org.json.JSONObject.NULL)
     private fun settingsBlocked(pkg: String?) = SettingsEntryCatalog.isSettings(this, pkg) && SettingsEntryCatalog.blocks(this, store, pkg, unlocked())
     private var overlay: View? = null
     private var overlayRing: FocusRingView? = null
@@ -63,11 +66,11 @@ class FocusAccessibilityService : AccessibilityService() {
         if (!::store.isInitialized || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         // No text, source, className, nodes, screenshots or window hierarchy is accessed.
         val pkg = event.packageName?.toString()
+        refreshOverlayWindowId()
         val ownWindowId = overlayWindowId
         // Compare window metadata with our own View; this does not retrieve screen content.
         // A vendor can attribute our overlay's event to a different package.
-        if (overlay != null && ((ownWindowId >= 0 && event.windowId == ownWindowId) ||
-                ((ownWindowId < 0 || event.windowId < 0) && pkg == packageName))) {
+        if (OwnOverlayWindowPolicy.matches(overlay?.isAttachedToWindow == true, ownWindowId, event.windowId, pkg == packageName)) {
             store.log("OVERLAY_SELF_WINDOW_IGNORED")
             return
         }
@@ -75,13 +78,19 @@ class FocusAccessibilityService : AccessibilityService() {
         if (!ExecutionContinuityPolicy.freshWindow(eventNow, event.eventTime, latestWindowTime)) {
             staleEvents++; maxEventDelay = maxOf(maxEventDelay, (eventNow - event.eventTime).coerceAtLeast(0))
             if (eventNow - lastStaleReport > 5000) { lastStaleReport = eventNow; RuntimeJournal.record(this, "LATE_WINDOW_DROPPED", (eventNow - event.eventTime).coerceAtLeast(0)) }
-            // An old event cannot establish the present foreground or authorize enforcement.
+            // Discard an out-of-order event without erasing newer fresh window evidence.
+            if (WindowRecoveryPolicy.keepsNewerWindow(eventNow, event.eventTime, latestWindowTime)) return
+            // An old target window is only a hint, never authority to attach an overlay.
+            lostWindowPackage = pkg?.takeIf { it in store.blockedApps && !AppCatalog(this, store.isWhitelistSession).protected(it) }
+            lostWindowAt = if (event.eventTime > 0 && event.eventTime <= eventNow)
+                System.currentTimeMillis() - (eventNow - event.eventTime) else 0
             foreground = null; foregroundAt = 0; partialSystemUi = false
             EnforcementHealth.decision("STALE_WINDOW_EVENT")
             clearOverlay("窗口事件已过时，等待新鲜前台信息")
             return
         }
         latestWindowTime = event.eventTime
+        lostWindowPackage = null; lostWindowAt = 0
         // Only the public Activity component of the verified Settings package is read by UsageStats.
         if (SettingsEntryCatalog.isSettings(this, pkg)) ForegroundProbe.observeCurrent(this, force = true)
         // Only fixed roles/flags during a test; never persist package names, class names or UI text.
@@ -136,6 +145,14 @@ class FocusAccessibilityService : AccessibilityService() {
         val watch = IntegrationHooks.watchesForeground(this) || store.isWhitelistSession
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
+        if (observed != null && WindowRecoveryPolicy.mayReconfirm(phase == Phase.ACTIVE, store.paused,
+                unlocked(), foreground == null, observed == lostWindowPackage && observed in store.blockedApps &&
+                    !AppCatalog(this, store.isWhitelistSession).protected(observed), lostWindowAt,
+                ForegroundProbe.resumedAt(observed), System.currentTimeMillis())) {
+            foreground = observed; foregroundAt = SystemClock.elapsedRealtime()
+            lastOrdinaryPackage = observed; lostWindowPackage = null; lostWindowAt = 0
+            RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_STALE")
+        }
         if (observed != null && SystemUiRecoveryPolicy.mayReconfirm(partialSystemUi, phase == Phase.ACTIVE,
                 store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed)) && (!AppCatalog(this, store.isWhitelistSession).protected(observed) || settingsBlocked(observed)),
                 protectedAtWall, ForegroundProbe.confirmedAt(observed), System.currentTimeMillis())) {
@@ -295,12 +312,23 @@ class FocusAccessibilityService : AccessibilityService() {
         } else ScrollView(this).apply { isFillViewport = true; addView(layout) }
         getSystemService(WindowManager::class.java).addView(content, params)
         overlay = content; overlayAt = SystemClock.elapsedRealtime()
-        // Assign an event source to OUR View to obtain its window metadata. Never read a node/source.
+        refreshOverlayWindowId()
+        store.overlayStatus = "覆盖层已显示；若画面消失后仍显示此提示，需进一步检查系统窗口行为"
+    }
+    private fun refreshOverlayWindowId() {
+        val content = overlay?.takeIf { it.isAttachedToWindow } ?: return
+        // The system may assign this ID after addView returns. Read only OUR View's metadata.
         @Suppress("DEPRECATION")
         val ownEvent = AccessibilityEvent.obtain()
-        try { ownEvent.setSource(content); overlayWindowId = ownEvent.windowId }
+        try {
+            ownEvent.setSource(content)
+            val id = ownEvent.windowId
+            if (id >= 0 && id != overlayWindowId) {
+                overlayWindowId = id
+                store.log("OWN_OVERLAY_ID_REFRESHED")
+            }
+        }
         finally { @Suppress("DEPRECATION") ownEvent.recycle() }
-        store.overlayStatus = "覆盖层已显示；若画面消失后仍显示此提示，需进一步检查系统窗口行为"
     }
     fun clearOverlay(reason: String = "测试已停止或配置已重置") {
         if (overlay == null) return
@@ -316,13 +344,13 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         // This callback interrupts feedback; it does not revoke the system permission.
         clearOverlay("系统打断了当前画面，等待下一次应用识别")
-        foreground = null; ForegroundProbe.resetCurrent()
+        foreground = null; lostWindowPackage = null; lostWindowAt = 0; ForegroundProbe.resetCurrent()
         if (::store.isInitialized) store.log("SERVICE_FEEDBACK_INTERRUPTED")
     }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         if (::store.isInitialized) store.stop("SERVICE_UNBOUND")
         shutdown(); return super.onUnbind(intent)
     }
-    private fun shutdown() { pulse?.stop(); pulse = null; IntegrationHooks.maintainExecution(this, false); EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastOrdinaryPackage = null; partialSystemUi = false; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
+    private fun shutdown() { pulse?.stop(); pulse = null; IntegrationHooks.maintainExecution(this, false); EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastOrdinaryPackage = null; lostWindowPackage = null; lostWindowAt = 0; partialSystemUi = false; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
     override fun onDestroy() { shutdown(); super.onDestroy() }
 }

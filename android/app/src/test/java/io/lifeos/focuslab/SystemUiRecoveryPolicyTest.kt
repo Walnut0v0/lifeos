@@ -22,6 +22,7 @@ class SystemUiRecoveryPolicyTest {
         evidence.begin(10000, 1000); evidence.resumed("target", 9500); evidence.finish(10000, 1000)
         evidence.interacted("other", 10100); assertEquals(9500, evidence.confirmedAt("target"))
         evidence.interacted("target", 10200); assertEquals(10200, evidence.confirmedAt("target"))
+        assertEquals(9500, evidence.resumedAt("target"))
         evidence.resumed("other", 10300); evidence.resumed("target", 10200)
         assertEquals(10200, evidence.confirmedAt("target"))
         evidence.paused("target"); assertEquals(0, evidence.confirmedAt("target"))
