@@ -10,6 +10,15 @@ class DebugReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         try {
             when (intent.getStringExtra("operation")) {
+                "sleep_storage_self_test" -> {
+                    val pending=goAsync()
+                    Thread {
+                        try { pending.setResultData(IntegrationHooks.sleepStorageSelfTest(context)) }
+                        catch (_:Exception) { pending.setResultData("ISOLATED_SLEEP_LEDGER_FAILED") }
+                        finally { pending.finish() }
+                    }.start()
+                    return
+                }
                 "set_managed_system_apps" -> {
                     try {
                     val raw = intent.getStringExtra("selection") ?: error("SELECTION_REQUIRED")

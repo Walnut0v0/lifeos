@@ -12,7 +12,7 @@ class LabStore(val context: Context) {
     private val prefs = context.getSharedPreferences("lab", Context.MODE_PRIVATE)
     val isWhitelistSession: Boolean get() = prefs.getString("policy", "LAB") == "WHITELIST" && session() != null
     var whitelist: Set<String>
-        get() = prefs.getStringSet("whitelist", emptySet())!!.toSet()
+        get() = IntegrationHooks.effectiveWhitelist(context,prefs.getStringSet("whitelist", emptySet())!!.toSet())
         set(value) {
             AppRules(context).replaceEffectiveSet(value)
         }

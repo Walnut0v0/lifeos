@@ -8,6 +8,14 @@ import java.util.Locale
 
 /** Display helpers only. Never used to calculate enforcement deadlines. */
 object FocusPresentation {
+    data class Agenda(val current: PlannedTask?, val next: PlannedTask?)
+
+    fun agenda(tasks: List<PlannedTask>, now: Long, valid: Boolean, zone: ZoneId = ZoneId.systemDefault()): Agenda {
+        if (!valid) return Agenda(null, null)
+        val rows = today(tasks, now, zone)
+        return Agenda(rows.firstOrNull { now >= it.start && now < it.end }, rows.firstOrNull { it.start > now })
+    }
+
     fun time(epoch: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(epoch))
 

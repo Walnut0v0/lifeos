@@ -45,4 +45,10 @@ class SleepPolicyTest {
         assertTrue(SleepPolicy.morningExempt(false,true))
         assertTrue(SleepPolicy.morningExempt(true,false))
     }
+    @Test fun overnightExemptsDefaultRulesButNeverCancelsAnExplicitFocusTask() {
+        val now=at("2026-12-08T01:00:00");val end=at("2026-12-08T02:00:00")
+        val span=listOf(SleepOverride(now,end))
+        assertEquals(SleepMode.PLANNED_FOCUS,SleepPolicy.resolve(now,zone,span,overnight=span).mode)
+        assertEquals(SleepMode.OVERNIGHT_EXEMPT,SleepPolicy.resolve(now,zone,overnight=span).mode)
+    }
 }

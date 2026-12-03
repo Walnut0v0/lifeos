@@ -1,7 +1,7 @@
 package io.lifeos.focuslab
 
 enum class SleepGrantKind { INSOMNIA, MESSAGE }
-data class SleepGrant(val kind:SleepGrantKind,val receipt:String,val reserved:Long,val elapsedStart:Long,val boot:Int)
+data class SleepGrant(val kind:SleepGrantKind,val receipt:String,val reserved:Long,val elapsedStart:Long,val boot:Int,val chatApp:SleepChatApp?=null)
 data class SleepBudgetState(val nightStart:Long,val ordinaryUsed:Long=0,val insomniaUsed:Long=0,val messageUsed:Long=0,
     val reminded:Boolean=false,val retiredReceipts:Set<String> = emptySet(),val grant:SleepGrant?=null,val unknownMillis:Long=0) {
     init {
@@ -38,7 +38,7 @@ object SleepBudget {
     } ?: false
     fun expire(state:SleepBudgetState,elapsed:Long,boot:Int)=if(state.grant!=null && !grantActive(state,elapsed,boot))close(state,elapsed,boot) else state
     fun request(state:SleepBudgetState,kind:SleepGrantKind,receipt:String,requested:Long,elapsed:Long,boot:Int,
-        freshMessageAuthorized:Boolean=false):SleepBudgetState {
+        freshMessageAuthorized:Boolean=false,chatApp:SleepChatApp?=null):SleepBudgetState {
         require(receipt.isNotBlank() && receipt.length<=128 && requested>0 && elapsed>=0)
         if(state.grant?.receipt==receipt || receipt in state.retiredReceipts)return state
         if(state.grant!=null || (kind==SleepGrantKind.MESSAGE && !freshMessageAuthorized))return state
@@ -46,7 +46,7 @@ object SleepBudget {
         val remaining=if(kind==SleepGrantKind.INSOMNIA)INSOMNIA-state.insomniaUsed else MESSAGE-state.messageUsed
         val amount=minOf(requested,cap,remaining)
         if(amount<=0)return state
-        val grant=SleepGrant(kind,receipt,amount,elapsed,boot)
+        val grant=SleepGrant(kind,receipt,amount,elapsed,boot,chatApp)
         return if(kind==SleepGrantKind.INSOMNIA)state.copy(insomniaUsed=state.insomniaUsed+amount,grant=grant)
             else state.copy(messageUsed=state.messageUsed+amount,grant=grant)
     }

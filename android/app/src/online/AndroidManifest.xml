@@ -5,11 +5,16 @@
     <queries><package android:name="com.openai.chatgpt" /></queries>
     <application android:usesCleartextTraffic="false">
         <receiver android:name=".ExecutionGuardReceiver" android:exported="false" />
+        <receiver android:name=".SleepActionReceiver" android:exported="false" />
+        <service android:name=".SleepNotificationListener" android:label="LifeOS 新消息核对" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <service android:name=".FocusAccessibilityService" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Executes the user-enabled bounded focus session, foreground-app policy and timely release; only during active focus, with a visible focus notification." />
         </service>
         <activity android:name=".OnlineActivity" android:exported="false" />
+        <activity android:name=".SleepActivity" android:exported="false" />
         <activity android:name=".GoogleConnectActivity" android:exported="false" />
     </application>
 </manifest>

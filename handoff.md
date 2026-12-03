@@ -1,5 +1,10 @@
 # 项目交接
 
+## 2026-12-03 — online睡眠接入与全天事项
+独立codex/sleep-supervision接入睡眠/晨间绝对判断、AtomicFile额度账本、10分钟通知、失眠/消息独立通行和UI；Lab不含Android睡眠组件或网络。同步快照向后兼容的sleep_supervision扩展供LifeOS发布有期假期与通宵例外。47号已安装，用户已授权通知访问，本应用listener确认连接；隔离假账本自检通过，不消费真实额度。两flavor各96项测试、Lint0错误、最终权限/release/签名审计通过。旧后台及窗口恢复P0仍OPEN；完整夜间、真实QQ/微信通知和B站锁屏播放仍待真机验收。
+
+用户追加非专注时也显示今日安排：48号补充当前/下一项与睡眠页今日时间轴；云端Planning State既有规则已明确同步已确认free事项、保留真实标题/时间、未知空档不编造。当前手机快照只有专注事项，未修改真实Schedule。后续发布需实际补充free数据；云端仅核对原格式/值，遵用户要求未使用CUA，视觉适配未验证。48号最终结果见tests/SLEEP_SUPERVISION.md。原ui-redesign未提交连续性候选完整保留，未启用其增强主页，不自动合并main。
+
 ## 2026-12-03 — 睡眠模型起步
 规则先于代码发布，独立codex/sleep-supervision完成无Android副作用的SleepPolicy/SleepBudget与12项新增单测，两变体各90项通过。工作区位于work/sleep-supervision；原ui-redesign工作区未提交候选保持原状。本轮不安装、无新权限、没有真实通知或日程写入，完整功能仍待Android/持久化/同步/UI接入及实机验收。状态与缺口见tests/SLEEP_SUPERVISION.md。
 

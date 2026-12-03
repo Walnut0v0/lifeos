@@ -24,8 +24,8 @@ object SleepPolicy {
     fun resolve(now:Long,zone:ZoneId,focus:List<SleepOverride> = emptyList(),holidays:List<SleepOverride> = emptyList(),
         overnight:List<SleepOverride> = emptyList()):SleepDecision {
         holidays.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.HOLIDAY,it.end) }
-        overnight.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.OVERNIGHT_EXEMPT,it.end) }
         focus.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.PLANNED_FOCUS,it.end) }
+        overnight.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.OVERNIGHT_EXEMPT,it.end) }
         val today=Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         listOf(today.minusDays(1),today).map { night(it,zone) }.firstOrNull { now>=it.start && now<it.end }
             ?.let { return SleepDecision(SleepMode.NIGHT,it.end,it) }

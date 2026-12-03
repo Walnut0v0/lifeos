@@ -64,6 +64,7 @@ import java.time.ZoneId
 @Composable fun TodaySchedule(tasks: List<PlannedTask>, now: Long, valid: Boolean) {
     val ink = FocusInk; val mint = FocusMint
     val today = FocusPresentation.today(tasks, now)
+    val agenda = FocusPresentation.agenda(tasks, now, valid)
     val zone = ZoneId.systemDefault()
     val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -73,6 +74,16 @@ import java.time.ZoneId
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("今日安排", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("${day.monthValue} 月 ${day.dayOfMonth} 日", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (valid) {
+                val current = agenda.current
+                Text(if (current == null) "当前没有已同步事项" else if (current.mode == "focus") "现在 · 专注安排" else "现在 · 日常安排", style = MaterialTheme.typography.labelLarge, color = FocusInk)
+                if (current != null) {
+                    Text(current.title.ifBlank { if (current.mode == "focus") "专注" else "日常安排" }, style = MaterialTheme.typography.titleMedium)
+                    Text(FocusPresentation.range(current.start, current.end), style = MaterialTheme.typography.bodyMedium)
+                }
+                agenda.next?.let { Text("下一项 · ${FocusPresentation.time(it.start)}  ${it.title.ifBlank { "未命名安排" }}", style = MaterialTheme.typography.bodySmall) }
+                if (today.isNotEmpty() && today.none { it.mode == "free" }) Text("当前快照只有专注段；吃饭、训练等日常事项尚未同步。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Canvas(Modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "今日时间轴，${today.size} 段安排" }) {
                 drawRoundRect(mint.copy(alpha = .5f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
@@ -93,10 +104,10 @@ import java.time.ZoneId
                     Row(Modifier.fillMaxWidth().background(if (current) FocusMint else MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.width(3.dp).height(36.dp).background(if (task.mode == "focus") ink else Color(0xFFCB9C61), RoundedCornerShape(2.dp)))
                         Column(Modifier.weight(1f)) {
-                            Text(task.title.ifBlank { if (task.mode == "focus") "专注" else "自由安排" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            Text(task.title.ifBlank { if (task.mode == "focus") "专注" else "日常安排" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(FocusPresentation.range(task.start, task.end), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(if (current) "进行中" else if (task.end <= now) "已结束" else if (task.mode == "focus") "专注" else if (task.mode == "free") "自由" else "未支持", style = MaterialTheme.typography.labelSmall, color = FocusInk)
+                        Text(if (current) "进行中" else if (task.end <= now) "已结束" else if (task.mode == "focus") "专注" else if (task.mode == "free") "日常" else "未支持", style = MaterialTheme.typography.labelSmall, color = FocusInk)
                     }
                 }
             }

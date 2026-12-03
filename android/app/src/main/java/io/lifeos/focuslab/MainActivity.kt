@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
             if (active && !locked && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) IntegrationHooks.focusVisible(this)
         }
         if (active && locked && session != null) LockedFocus(this, store, session, store.focusRemainingMillis())
+        else if(IntegrationHooks.SleepScreen(this,pulse)) Unit
         else if (!lab || active) FocusHome(this, store, active, pulse, launcherRequest, exitRequest) { lab = true }
         else Column(Modifier.fillMaxSize()) {
             TextButton(onClick = { lab = false }) { Text("返回专注主页") }

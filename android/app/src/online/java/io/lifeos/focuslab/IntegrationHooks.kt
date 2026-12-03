@@ -17,6 +17,14 @@ import androidx.compose.runtime.Composable
 import org.json.JSONObject
 
 object IntegrationHooks {
+    fun sleepStorageSelfTest(context:Context)=SleepStorageSelfTest.run(context)
+    fun effectiveWhitelist(context:Context,base:Set<String>)=SleepRuntime.whitelist(context,base)
+    fun observeSleep(context:Context,candidate:String?,window:String?,ready:Boolean,covered:Boolean)=SleepRuntime.sample(context,candidate,window,ready,covered)
+    fun sleepCountsAllowed(context:Context)=SleepRuntime.isSession(context) && SleepRuntime.decision(context).mode==SleepMode.NIGHT && SleepRuntime.state?.let(SleepBudget::ordinaryAvailable)==true
+    @Composable fun SleepScreen(activity:Activity,pulse:Int):Boolean {
+        if(!SleepRuntime.isSession(activity))return false
+        SleepPanel(activity,pulse);return true
+    }
     private val catalogExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private fun requestSync(context: Context, force: Boolean = false) {
         val app = context.applicationContext
@@ -104,6 +112,7 @@ object IntegrationHooks {
             ?.takeIf { it.start == session.start && it.end == session.end }?.title?.ifBlank { "计划专注" }
     }
     fun watchesForeground(context: Context): Boolean {
+        if(SleepRuntime.enabled(context))return true
         val plans = PlanStore(context)
         if (!plans.armed) return false
         val plan = PlanRuntime.effectivePlan(context) ?: return false
@@ -119,6 +128,7 @@ object IntegrationHooks {
         TodaySchedule(plan?.tasks.orEmpty(), now, plan == null || !ScheduleEngine.resolve(plan, now).expired)
         Text(plans.prefs.getString("execution_status", "尚未连接在线计划").orEmpty(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("管理计划 · 同步与复盘") }
+        TextButton(onClick = { activity.startActivity(Intent(activity,SleepActivity::class.java)) }) { Text("睡眠监督 · 额度与消息通行") }
     }
     fun debug(context: Context, intent: Intent): String? = when (intent.getStringExtra("operation")) {
         "execution_guard_status" -> ExecutionGuard.snapshot().toString()

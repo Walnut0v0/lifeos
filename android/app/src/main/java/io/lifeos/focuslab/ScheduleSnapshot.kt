@@ -3,7 +3,8 @@ package io.lifeos.focuslab
 import java.time.ZoneId
 
 data class PlannedTask(val id: String, val title: String, val start: Long, val end: Long, val mode: String)
-data class ScheduleSnapshot(val revision: Long, val generatedAt: Long, val timezone: String, val validUntil: Long, val tasks: List<PlannedTask>)
+data class SleepCalendar(val holidays:List<SleepOverride> = emptyList(),val overnight:List<SleepOverride> = emptyList())
+data class ScheduleSnapshot(val revision: Long, val generatedAt: Long, val timezone: String, val validUntil: Long, val tasks: List<PlannedTask>,val sleepCalendar:SleepCalendar = SleepCalendar())
 data class ScheduleDecision(val task: PlannedTask?, val nextBoundary: Long?, val expired: Boolean, val unknownMode: Boolean) {
     fun remaining(now: Long): Long = task?.let { (it.end - now).coerceAtLeast(0) } ?: 0
 }
@@ -14,6 +15,8 @@ object ScheduleEngine {
         require(plan.revision > 0 && plan.generatedAt > 0 && plan.validUntil > plan.generatedAt)
         require(plan.validUntil - plan.generatedAt <= MAX_HORIZON)
         ZoneId.of(plan.timezone)
+        require(plan.sleepCalendar.holidays.size<=64 && plan.sleepCalendar.overnight.size<=64)
+        (plan.sleepCalendar.holidays+plan.sleepCalendar.overnight).forEach { require(it.start>=plan.generatedAt-MAX_HORIZON && it.end<=plan.validUntil && it.end-it.start<=MAX_HORIZON) }
         require(plan.tasks.size <= 512 && plan.tasks.map { it.id }.distinct().size == plan.tasks.size)
         var previousEnd = Long.MIN_VALUE
         plan.tasks.sortedBy { it.start }.forEach {

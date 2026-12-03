@@ -8,6 +8,18 @@ import java.time.ZoneId
 class FocusPresentationTest {
     private val zone = ZoneId.of("Asia/Manila")
     private fun at(value: String) = Instant.parse(value).toEpochMilli()
+    @Test fun agendaShowsDailyActivitiesAndExactBoundaryWithoutInventingGapTasks() {
+        val start = at("2026-12-03T04:00:00Z")
+        val meal = PlannedTask("meal", "午饭", start, start + 1800000, "free")
+        val study = PlannedTask("study", "复习", start + 3600000, start + 7200000, "focus")
+        val tasks = listOf(study, meal)
+        assertEquals(meal, FocusPresentation.agenda(tasks, start, true, zone).current)
+        val gap = FocusPresentation.agenda(tasks, meal.end, true, zone)
+        assertNull(gap.current)
+        assertEquals(study, gap.next)
+        assertEquals(study, FocusPresentation.agenda(tasks, study.start, true, zone).current)
+        assertEquals(FocusPresentation.Agenda(null, null), FocusPresentation.agenda(tasks, start, false, zone))
+    }
     @Test fun overnightRangeAndProgressDoNotExtendSession() {
         assertEquals("23:50–次日 00:10", FocusPresentation.range(at("2026-11-28T15:50:00Z"), at("2026-11-28T16:10:00Z"), zone))
         assertEquals(0f, FocusPresentation.progress(100, 120), .0001f)

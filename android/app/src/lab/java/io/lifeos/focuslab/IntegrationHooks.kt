@@ -6,6 +6,11 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 
 object IntegrationHooks {
+    fun sleepStorageSelfTest(context:Context)="ONLINE_ONLY"
+    fun effectiveWhitelist(context:Context,base:Set<String>)=base
+    fun observeSleep(context:Context,candidate:String?,window:String?,ready:Boolean,covered:Boolean)=Unit
+    fun sleepCountsAllowed(context:Context)=false
+    @Composable fun SleepScreen(activity:Activity,pulse:Int):Boolean=false
     fun focusVisible(context: Context) = Unit
     fun widgetHint(context: Context) = "点此安排一段专注"
     fun pauseChanged(context: Context) = Unit

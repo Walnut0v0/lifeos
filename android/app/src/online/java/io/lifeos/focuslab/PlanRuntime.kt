@@ -18,10 +18,23 @@ object PlanRuntime {
     }
     fun effectivePlan(context: Context) = EffectiveSchedule.apply(PlanStore(context).load(), FocusBudget(context)::extension)
     fun suppressedKey(task: PlannedTask) = "${task.id}:${task.start}"
+    private fun currentDecision(context:Context,plan:ScheduleSnapshot?,now:Long):ScheduleDecision {
+        val original=ScheduleEngine.resolve(plan,now)
+        val sleep=SleepRuntime.decision(context,plan,now)
+        val task=when {
+            sleep.mode in setOf(SleepMode.HOLIDAY,SleepMode.OVERNIGHT_EXEMPT) -> null
+            original.task!=null || original.unknownMode -> original.task
+            LabStore(context).session()?.let { it.manual && FocusPolicy.phase(it,now,SystemClock.elapsedRealtime(),LabStore(context).boot())==Phase.ACTIVE }==true -> null
+            else -> SleepRuntime.virtualTask(context,plan,now)
+        }
+        val next=listOfNotNull(original.nextBoundary,SleepRuntime.nextBoundary(context,plan,now)).minOrNull()
+        return original.copy(task=task,nextBoundary=next)
+    }
     fun stopping(context: Context, code: String, planned: Boolean) {
+        if(code=="HOLIDAY_OVERRIDE")return
         if (planned && FaultRecoveryPolicy.recoverable(code)) {
             val plans = PlanStore(context)
-            ScheduleEngine.resolve(effectivePlan(context), System.currentTimeMillis()).task?.let { task ->
+            currentDecision(context,effectivePlan(context), System.currentTimeMillis()).task?.let { task ->
                 val key = suppressedKey(task)
                 val attempts = (if (plans.prefs.getString("recovery_key", "") == key) plans.prefs.getInt("recovery_attempts", 0) else 0) + 1
                 val edit = plans.prefs.edit().putString("recovery_key", key).putInt("recovery_attempts", attempts)
@@ -33,7 +46,7 @@ object PlanRuntime {
         }
         if (!PlanStopPolicy.suppresses(code, planned)) return
         val plans = PlanStore(context)
-        ScheduleEngine.resolve(effectivePlan(context), System.currentTimeMillis()).task?.let {
+        currentDecision(context,effectivePlan(context), System.currentTimeMillis()).task?.let {
             plans.prefs.edit().putString("suppressed_task", suppressedKey(it)).putString("execution_status", "本段已解除，结束前不自动重启").commit()
         }
     }
@@ -48,16 +61,18 @@ object PlanRuntime {
             val plans = PlanStore(context)
             val plan = effectivePlan(context)
             val now = System.currentTimeMillis()
-            val decision = ScheduleEngine.resolve(plan, now)
+            val decision = currentDecision(context,plan, now)
+            val realDecision=ScheduleEngine.resolve(plan,now)
             val store = LabStore(context)
             val recoveryApplies = decision.task?.let { plans.prefs.getString("recovery_key", "") == suppressedKey(it) } == true
             val recoveryHold = recoveryApplies && (plans.prefs.getInt("recovery_boot", -1) != LabStore(context).boot() || !FaultRecoveryPolicy.mayRetry(plans.prefs.getInt("recovery_attempts", 0)) ||
                 (LabStore(context).session() == null && !FaultRecoveryPolicy.ready(SystemClock.elapsedRealtime(), plans.prefs.getLong("recovery_due", 0), FocusAccessibilityService.live?.recoveryReady() == true)))
-            val selected = decision.task?.takeIf { plans.armed && !recoveryHold && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
+            val selected = decision.task?.takeIf { (plans.armed || it.id.startsWith("__sleep__:")) && !recoveryHold && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
+            if(SleepRuntime.decision(context,plan,now).mode==SleepMode.HOLIDAY && store.session()!=null)store.stop("HOLIDAY_OVERRIDE")
             val initialSession = store.session()
             if (FocusBudgetPolicy.acceptsManualHandoff(initialSession?.manual == true && store.isWhitelistSession,
                 store.exitToken, plans.prefs.getString("change_session_token", "").orEmpty(), plan?.revision ?: 0,
-                plans.prefs.getLong("change_revision", -1), plan != null && !decision.expired && !decision.unknownMode, decision.task != null)) {
+                plans.prefs.getLong("change_revision", -1), plan != null && !realDecision.expired && !realDecision.unknownMode, realDecision.task != null)) {
                 store.stop("PLAN_CHANGE_SYNCED")
             }
             val session = store.session()
@@ -68,8 +83,11 @@ object PlanRuntime {
                     store.applyPlannedTask(selected, managed)
                 } else store.updateManagedApps(managed)
             } else if (session?.planned == true) store.stop(if (selected != null && !connected) "PLAN_PERMISSION_LOST" else "PLAN_BOUNDARY")
-            if (selected != null && connected) FocusArrival.reconcile(context)
+            if (selected != null && connected && !selected.id.startsWith("__sleep__:")) FocusArrival.reconcile(context)
+            if(selected?.id?.startsWith("__sleep__:")==true && connected)SleepRuntime.arrive(context)
             val status = when {
+                selected?.id?.startsWith("__sleep__:")==true && connected -> selected.title+" · 已按本机规则进入"
+                decision.task==null && SleepRuntime.error.isNotBlank() -> SleepRuntime.error
                 !plans.armed -> "自动执行未启用"
                 plan == null -> "尚未取得有效计划"
                 decision.expired -> "计划已过期或时间异常，已放行"
@@ -83,7 +101,7 @@ object PlanRuntime {
             }
             if (plans.prefs.getString("execution_status", "") != status) plans.prefs.edit().putString("execution_status", status).apply()
             PlanStatusNotice.update(context, plans.armed, store.phase() == Phase.ACTIVE, status)
-            val boundary = if (plans.armed) decision.nextBoundary else null
+            val boundary = if (plans.armed || SleepRuntime.enabled(context)) decision.nextBoundary else null
             val trigger = boundary ?: 0L
             if (trigger != registeredAt || forceAlarm) {
                 val alarm = context.getSystemService(AlarmManager::class.java)
@@ -107,6 +125,7 @@ object PlanRuntime {
     fun prepare(context: Context) = synchronized(catalogLock) {
         val catalog = AppCatalog(context, manageSelectedSystem = true)
         val apps = catalog.apps()
+        SleepRuntime.prepare(context,apps)
         AppRules(context).refresh(apps)
         val managed = apps.filterNot { catalog.protected(it.packageName) }.map { it.packageName }.toSet()
         PlanStore(context).prefs.edit().putStringSet("prepared_managed", managed).commit()

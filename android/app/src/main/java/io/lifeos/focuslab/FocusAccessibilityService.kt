@@ -145,6 +145,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val watch = IntegrationHooks.watchesForeground(this) || store.isWhitelistSession
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
+        IntegrationHooks.observeSleep(this,observed,foreground,unlocked(),overlay?.isAttachedToWindow==true)
         if (observed != null && WindowRecoveryPolicy.mayReconfirm(phase == Phase.ACTIVE, store.paused,
                 unlocked(), foreground == null, observed == lostWindowPackage && observed in store.blockedApps &&
                     !AppCatalog(this, store.isWhitelistSession).protected(observed), lostWindowAt,
@@ -154,7 +155,7 @@ class FocusAccessibilityService : AccessibilityService() {
             RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_STALE")
         }
         if (observed != null && SystemUiRecoveryPolicy.mayReconfirm(partialSystemUi, phase == Phase.ACTIVE,
-                store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed)) && (!AppCatalog(this, store.isWhitelistSession).protected(observed) || settingsBlocked(observed)),
+                store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed) || IntegrationHooks.sleepCountsAllowed(this)) && (!AppCatalog(this, store.isWhitelistSession).protected(observed) || settingsBlocked(observed)),
                 protectedAtWall, ForegroundProbe.confirmedAt(observed), System.currentTimeMillis())) {
             foreground = observed; foregroundAt = SystemClock.elapsedRealtime(); partialSystemUi = false
             RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_SYSTEM_UI")
@@ -178,6 +179,7 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         // Unlock can happen within one active phase: use continuous usage evidence, not a stale window event.
         if (phase == Phase.ACTIVE && overlay == null && observed != null && observed == foreground && (observed in store.blockedApps || settingsBlocked(observed))) enforce(null)
+        if (foreground!=null && foreground !in store.blockedApps && !settingsBlocked(foreground))clearOverlay("当前应用已获得允许，已让出画面")
         if (SettingsEntryCatalog.isSettings(this, foreground) && !settingsBlocked(foreground)) clearOverlay("系统控制或未知设置页面保持放行")
         if (phase != Phase.ACTIVE) clearOverlay("计时已结束或测试已停止")
         else if (!unlocked()) clearOverlay("手机已锁屏或屏幕已关闭，已让出画面")
