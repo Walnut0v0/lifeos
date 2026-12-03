@@ -1,5 +1,7 @@
 # 新增任务 — 睡眠监督与晨间限制（2026-12-03）
 
+开发进度：规则先推送并核对远端后，独立codex/sleep-supervision完成SleepPolicy/SleepBudget无副作用模型及12项新增测试，两flavor各90测试通过。尚未接入Android管控、通知监听、持久化、UI或LifeOS例外同步，未安装；详见tests/SLEEP_SUPERVISION.md。不把当前模型提交当完整睡眠功能。
+
 先同步 [SLEEP_SUPERVISION.md](SLEEP_SUPERVISION.md) 到GitHub，再开展实现。用户已确认夜间/早晨窗口、15分钟含白名单使用计费、独立失眠3分钟与消息30分钟预算、睡眠白名单例外、LifeOS优先及显式假期。先纯状态机和虚构测试，再接online调度、通知元数据授权与界面；不覆盖当前未提交研发、不改真实日程/权限/上传开关。既有连续性P0仍OPEN，新任务不代表已有漏拦已修复。
 
 # 当前 P0 — 执行连续性、前台恢复与系统使用统计

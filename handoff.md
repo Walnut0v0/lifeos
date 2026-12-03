@@ -1,5 +1,8 @@
 # 项目交接
 
+## 2026-12-03 — 睡眠模型起步
+规则先于代码发布，独立codex/sleep-supervision完成无Android副作用的SleepPolicy/SleepBudget与12项新增单测，两变体各90项通过。工作区位于work/sleep-supervision；原ui-redesign工作区未提交候选保持原状。本轮不安装、无新权限、没有真实通知或日程写入，完整功能仍待Android/持久化/同步/UI接入及实机验收。状态与缺口见tests/SLEEP_SUPERVISION.md。
+
 ## 2026-12-03 — 睡眠监督规则先行
 用户确认睡眠/晨间、白名单豁免与计费、独立失眠/消息预算、LifeOS任务/通宵与有期假期优先规则，先将tasks/SLEEP_SUPERVISION.md及需求/代理约束/ACTIVE同步GitHub，再开始实现。白名单及ChatGPT使用也计入15分钟，但耗尽仍放行；消息通知仅读必要身份/时间/类别，不读正文。既有未提交v0.4.15候选保留，不夹带进规则提交；尚未启用增强主页、未安装睡眠功能、未改手机或真实日程，既有P0仍OPEN。下一步纯时段/预算模型与虚构测试、协议兼容设计，然后online接入及实机验收。
 
