@@ -1,5 +1,8 @@
 # 系统架构与技术方案
 
+## 本机补充计划
+LocalFocusPolicy为纯合并/编辑校验，LocalFocusStore私有文档独立于PlanStore。PlanRuntime先派生云端暂停有效时段，再与本地段合并；云端focus/未知优先，free被本地focus拆分。内部本地任务ID含冒号，线上任务ID校验不允许冒号，因此无跨来源ID碰撞。执行视图不回写或抬高云端revision；每次重算重新排除过期云端。LocalPlanActivity仅提供本机段编辑，提交在PlanStore快照锁内重新校验，IO准备扫描在后台，不增加依赖/权限或保活服务。
+
 LifeOS 规划端 → 版本化计划接口 → 本地计划存储 → 调度与状态机 → 策略引擎 → Android 管控适配器 → 本地诊断/执行记录 → 授权同步/复盘。
 
 ## 技术选型

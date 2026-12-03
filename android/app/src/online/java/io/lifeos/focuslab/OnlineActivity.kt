@@ -62,6 +62,7 @@ class OnlineActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { finish() }) { Text("返回计时主页") }
             Text("在线计划", style = MaterialTheme.typography.headlineSmall)
+            TextButton(onClick = { startActivity(android.content.Intent(this@OnlineActivity, LocalPlanActivity::class.java)) }) { Text("离线补充计划 · 今天／明天") }
             Button(enabled = !focusActive, onClick = { startActivity(android.content.Intent(this@OnlineActivity, GoogleConnectActivity::class.java)) }) { Text("连接 Google 私有交换表") }
             val plan = remember(revision) { PlanRuntime.effectivePlan(this@OnlineActivity) }
             Text("版本 ${plan?.revision ?: 0} · ${plans.prefs.getString("execution_status", "尚未取得计划")}")
@@ -79,7 +80,7 @@ class OnlineActivity : ComponentActivity() {
                     try { withContext(Dispatchers.IO) { PlanRuntime.prepare(this@OnlineActivity) }; if (LabStore(this@OnlineActivity).phase() == Phase.ACTIVE) return@launch; plans.armed = checked; PlanRuntime.reconcile(this@OnlineActivity, true); revision++ }
                     catch (_: Exception) { message = "暂不能准备应用规则，自动执行未变更" }
                 } }, enabled = !focusActive)
-                Text("按已缓存计划自动执行（无需手动开始）")
+                Text("按已缓存的LifeOS计划自动执行（本机补充段保存后自动启用）")
             }
             Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。专注期间连接配置与自动执行开关暂不可更改；可从专注页暂停或申请结束。理由结束后本段不会自动重启。")
             if (plans.prefs.getString("suppressed_task", "").orEmpty().isNotEmpty()) TextButton(onClick = {

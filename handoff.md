@@ -1,5 +1,8 @@
 # 项目交接
 
+## 2026-12-03 — 离线补充计划
+用户确认A并要求实现：本机补充今天/明天的专注，仅在有效云端free/未安排时段添加，LifeOS只读；本地段可在非专注时修改、缩短、删除，暂停/开始边界提交也拒绝。LocalFocusPolicy/Store与LocalPlanActivity接入现有绝对调度，无需联网或云端自动执行开关；新云端focus优先，裁掉本地冲突，原快照与revision不改。新增8项纯模型测试，两flavor各105项、完整构建/Lint0错误/最终权限与签名审计通过。49号包已生成，手机连接正常，鉴于此前48号安装取消，正在等待用户确认准备好再触发49号；见tests/LOCAL_FOCUS_PLAN.md，易读操作见docs/LOCAL_FOCUS_GUIDE.md。未改真实计划或打开新权限、上传开关，原连续性候选未动，旧P0仍OPEN。
+
 ## 2026-12-03 — online睡眠接入与全天事项
 独立codex/sleep-supervision接入睡眠/晨间绝对判断、AtomicFile额度账本、10分钟通知、失眠/消息独立通行和UI；Lab不含Android睡眠组件或网络。同步快照向后兼容的sleep_supervision扩展供LifeOS发布有期假期与通宵例外。47号已安装，用户已授权通知访问，本应用listener确认连接；隔离假账本自检通过，不消费真实额度。两flavor各96项测试、Lint0错误、最终权限/release/签名审计通过。旧后台及窗口恢复P0仍OPEN；完整夜间、真实QQ/微信通知和B站锁屏播放仍待真机验收。
 

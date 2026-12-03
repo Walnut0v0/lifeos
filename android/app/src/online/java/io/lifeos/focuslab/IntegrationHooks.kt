@@ -114,8 +114,8 @@ object IntegrationHooks {
     fun watchesForeground(context: Context): Boolean {
         if(SleepRuntime.enabled(context))return true
         val plans = PlanStore(context)
-        if (!plans.armed) return false
         val plan = PlanRuntime.effectivePlan(context) ?: return false
+        if (!plans.armed && plan.tasks.none(LocalFocusPolicy::isLocal)) return false
         val now = System.currentTimeMillis()
         if (ScheduleEngine.resolve(plan, now).expired) return false
         val suppressed = plans.prefs.getString("suppressed_task", "")
@@ -126,6 +126,7 @@ object IntegrationHooks {
         val now = System.currentTimeMillis()
         val plan = androidx.compose.runtime.remember(pulse / 4) { PlanRuntime.effectivePlan(activity) }
         TodaySchedule(plan?.tasks.orEmpty(), now, plan == null || !ScheduleEngine.resolve(plan, now).expired)
+        TextButton(onClick = { activity.startActivity(Intent(activity, LocalPlanActivity::class.java)) }) { Text("离线补充今天／明天的专注") }
         Text(plans.prefs.getString("execution_status", "尚未连接在线计划").orEmpty(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("管理计划 · 同步与复盘") }
         TextButton(onClick = { activity.startActivity(Intent(activity,SleepActivity::class.java)) }) { Text("睡眠监督 · 额度与消息通行") }

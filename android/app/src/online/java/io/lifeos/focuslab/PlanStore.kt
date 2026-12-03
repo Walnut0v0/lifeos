@@ -21,6 +21,7 @@ class PlanStore(private val context: Context) {
         }
         cachedPlan
     }
+    fun <T> withCurrent(action: (ScheduleSnapshot?) -> T): T = synchronized(lock) { action(load()) }
     fun accept(raw: String, source: SyncCredentials? = null): Boolean = synchronized(lock) {
         require(source == null || source == SyncConfig(context).read()) { "SOURCE_CHANGED" }
         val next = ScheduleCodec.decode(raw)

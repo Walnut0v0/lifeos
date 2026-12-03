@@ -11,7 +11,7 @@ def run(command):
 listener=(root/'android/app/src/online/java/io/lifeos/focuslab/SleepNotificationListener.kt').read_text(encoding='utf8')
 assert not re.search(r'\.(extras|tickerText|contentView|bigContentView|largeIcon|actions)|getActiveNotifications|onNotificationRankingUpdate',listener)
 assert set(re.findall(r'sbn\.(\w+)',listener)) <= {'packageName','notification','key','postTime','user'}
-summary={'version':'0.4.17-alpha','code':48,'tests':{},'lint':{},'artifacts':{},'privacy':'PASS'}
+summary={'version':'0.4.18-alpha','code':49,'tests':{},'lint':{},'artifacts':{},'privacy':'PASS'}
 for flavor,cap in [('lab','Lab'),('online','Online')]:
  for mode in ['Debug','Release']:
   manifest=next((root/'android/app/build/intermediates').glob(f'merged_manifest*/{flavor}{mode}/**/AndroidManifest.xml'))
@@ -19,6 +19,9 @@ for flavor,cap in [('lab','Lab'),('online','Online')]:
   tree=ET.parse(manifest).getroot()
   services=[x for x in tree.findall('application/service') if 'SleepNotificationListener' in x.attrib.get(ns+'name','')]
   actions=[x for x in tree.findall('application/receiver') if 'SleepActionReceiver' in x.attrib.get(ns+'name','')]
+  local=[x for x in tree.findall('application/activity') if 'LocalPlanActivity' in x.attrib.get(ns+'name','')]
+  assert (len(local)==1)==(flavor=='online')
+  if local:assert local[0].attrib.get(ns+'exported')=='false'
   assert (len(services)==1)==(flavor=='online') and (len(actions)==1)==(flavor=='online')
   if services:
    assert services[0].attrib.get(ns+'permission')=='android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'
@@ -26,7 +29,7 @@ for flavor,cap in [('lab','Lab'),('online','Online')]:
    assert actions[0].attrib.get(ns+'exported')=='false'
   if mode=='Release':assert not any('DebugReceiver' in str(x.attrib) for x in tree.iter())
  apk=root/f'android/app/build/outputs/apk/{flavor}/debug/app-{flavor}-debug.apk'
- badging=run([aapt,'dump','badging',apk]);assert "versionCode='48'" in badging and "versionName='0.4.17-alpha'" in badging
+ badging=run([aapt,'dump','badging',apk]);assert "versionCode='49'" in badging and "versionName='0.4.18-alpha'" in badging
  run([sys.executable,'tools/audit.py',*(['--online'] if flavor=='online' else []),apk,aapt])
  run([signer,'verify','--verbose',apk])
  counts={k:0 for k in ('tests','failures','errors')}
@@ -39,10 +42,10 @@ for flavor,cap in [('lab','Lab'),('online','Online')]:
  summary['lint'][flavor]={s:sum(i.get('severity')==s for i in issues) for s in ('Error','Warning')}
  assert summary['lint'][flavor]['Error']==0
  data=apk.read_bytes();digest=hashlib.sha256(data).hexdigest()
- target=output/f'lifeos-{flavor}-v0.4.17.apk';output.mkdir(exist_ok=True)
+ target=output/f'lifeos-{flavor}-v0.4.18.apk';output.mkdir(exist_ok=True)
  if target.exists() and target.read_bytes()!=data:
-  backup=output/f'lifeos-{flavor}-v0.4.17-{hashlib.sha256(target.read_bytes()).hexdigest()[:12]}.apk'
+  backup=output/f'lifeos-{flavor}-v0.4.18-{hashlib.sha256(target.read_bytes()).hexdigest()[:12]}.apk'
   if not backup.exists():backup.write_bytes(target.read_bytes())
  target.write_bytes(data);summary['artifacts'][target.name]=digest
-(output/'SHA256SUMS-v0.4.17.txt').write_text(''.join(v+'  '+k+'\n' for k,v in summary['artifacts'].items()),encoding='utf8')
+(output/'SHA256SUMS-v0.4.18.txt').write_text(''.join(v+'  '+k+'\n' for k,v in summary['artifacts'].items()),encoding='utf8')
 print(json.dumps(summary,ensure_ascii=False))

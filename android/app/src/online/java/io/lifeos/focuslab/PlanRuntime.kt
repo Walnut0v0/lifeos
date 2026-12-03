@@ -16,7 +16,16 @@ object PlanRuntime {
         lastTick = elapsed
         reconcile(context)
     }
-    fun effectivePlan(context: Context) = EffectiveSchedule.apply(PlanStore(context).load(), FocusBudget(context)::extension)
+    fun effectivePlan(context: Context): ScheduleSnapshot? {
+        val cloud = EffectiveSchedule.apply(PlanStore(context).load(), FocusBudget(context)::extension)
+        val now = System.currentTimeMillis()
+        val zone = java.time.ZoneId.of(cloud?.timezone ?: FocusExchangeV1.REPORT_ZONE)
+        val dayStart = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        val rows = try { LocalFocusStore(context).load().filter { it.end + FocusBudgetPolicy.PAUSE_LIMIT > dayStart } }
+            catch (_: Exception) { return cloud }
+        val merged = LocalFocusPolicy.merge(cloud, rows, now)
+        return EffectiveSchedule.apply(merged) { key -> if (key.startsWith("plan:${LocalFocusPolicy.PREFIX}")) FocusBudget(context).extension(key) else 0 }
+    }
     fun suppressedKey(task: PlannedTask) = "${task.id}:${task.start}"
     private fun currentDecision(context:Context,plan:ScheduleSnapshot?,now:Long):ScheduleDecision {
         val original=ScheduleEngine.resolve(plan,now)
@@ -67,7 +76,7 @@ object PlanRuntime {
             val recoveryApplies = decision.task?.let { plans.prefs.getString("recovery_key", "") == suppressedKey(it) } == true
             val recoveryHold = recoveryApplies && (plans.prefs.getInt("recovery_boot", -1) != LabStore(context).boot() || !FaultRecoveryPolicy.mayRetry(plans.prefs.getInt("recovery_attempts", 0)) ||
                 (LabStore(context).session() == null && !FaultRecoveryPolicy.ready(SystemClock.elapsedRealtime(), plans.prefs.getLong("recovery_due", 0), FocusAccessibilityService.live?.recoveryReady() == true)))
-            val selected = decision.task?.takeIf { (plans.armed || it.id.startsWith("__sleep__:")) && !recoveryHold && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
+            val selected = decision.task?.takeIf { (plans.armed || LocalFocusPolicy.isLocal(it) || it.id.startsWith("__sleep__:")) && !recoveryHold && plans.prefs.getString("suppressed_task", "") != suppressedKey(it) }
             if(SleepRuntime.decision(context,plan,now).mode==SleepMode.HOLIDAY && store.session()!=null)store.stop("HOLIDAY_OVERRIDE")
             val initialSession = store.session()
             if (FocusBudgetPolicy.acceptsManualHandoff(initialSession?.manual == true && store.isWhitelistSession,
@@ -87,7 +96,9 @@ object PlanRuntime {
             if(selected?.id?.startsWith("__sleep__:")==true && connected)SleepRuntime.arrive(context)
             val status = when {
                 selected?.id?.startsWith("__sleep__:")==true && connected -> selected.title+" · 已按本机规则进入"
+                selected?.let(LocalFocusPolicy::isLocal) == true && connected -> if (store.paused) "本机补充专注暂停中，仍不可编辑" else "正在执行本机补充专注"
                 decision.task==null && SleepRuntime.error.isNotBlank() -> SleepRuntime.error
+                !plans.armed && plan?.tasks?.any(LocalFocusPolicy::isLocal) == true -> "本机补充计划已启用；LifeOS自动执行未启用"
                 !plans.armed -> "自动执行未启用"
                 plan == null -> "尚未取得有效计划"
                 decision.expired -> "计划已过期或时间异常，已放行"
@@ -100,8 +111,8 @@ object PlanRuntime {
                 else -> "当前自由时段"
             }
             if (plans.prefs.getString("execution_status", "") != status) plans.prefs.edit().putString("execution_status", status).apply()
-            PlanStatusNotice.update(context, plans.armed, store.phase() == Phase.ACTIVE, status)
-            val boundary = if (plans.armed || SleepRuntime.enabled(context)) decision.nextBoundary else null
+            PlanStatusNotice.update(context, plans.armed || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true, store.phase() == Phase.ACTIVE, status)
+            val boundary = if (plans.armed || SleepRuntime.enabled(context) || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true) decision.nextBoundary else null
             val trigger = boundary ?: 0L
             if (trigger != registeredAt || forceAlarm) {
                 val alarm = context.getSystemService(AlarmManager::class.java)

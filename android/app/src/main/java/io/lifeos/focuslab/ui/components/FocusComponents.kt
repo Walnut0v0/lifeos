@@ -106,6 +106,7 @@ import java.time.ZoneId
                         Column(Modifier.weight(1f)) {
                             Text(task.title.ifBlank { if (task.mode == "focus") "专注" else "日常安排" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(FocusPresentation.range(task.start, task.end), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (LocalFocusPolicy.isLocal(task)) Text("本机补充", style = MaterialTheme.typography.labelSmall, color = FocusInk)
                         }
                         Text(if (current) "进行中" else if (task.end <= now) "已结束" else if (task.mode == "focus") "专注" else if (task.mode == "free") "日常" else "未支持", style = MaterialTheme.typography.labelSmall, color = FocusInk)
                     }

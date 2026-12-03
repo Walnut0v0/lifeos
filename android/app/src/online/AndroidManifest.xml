@@ -14,6 +14,7 @@
                 android:value="Executes the user-enabled bounded focus session, foreground-app policy and timely release; only during active focus, with a visible focus notification." />
         </service>
         <activity android:name=".OnlineActivity" android:exported="false" />
+        <activity android:name=".LocalPlanActivity" android:exported="false" />
         <activity android:name=".SleepActivity" android:exported="false" />
         <activity android:name=".GoogleConnectActivity" android:exported="false" />
     </application>
