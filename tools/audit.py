@@ -23,10 +23,17 @@ ALLOWED = {
     'io.lifeos.focuslab.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
 }
 ns = '{http://schemas.android.com/apk/res/android}'
-ONLINE_ALLOWED = ALLOWED | {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE', 'android.permission.WAKE_LOCK'}
+ONLINE_ALLOWED = ALLOWED | {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE', 'android.permission.WAKE_LOCK', 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE'}
 def check_manifest(path, online=False):
     root = ET.parse(path).getroot()
     permissions = {x.attrib[ns + 'name'] for x in root.findall('uses-permission')}
+    recognition = next((service for service in root.findall("application/service") if service.attrib.get(ns + "name") in {".FocusAccessibilityService", "io.lifeos.focuslab.FocusAccessibilityService"}), None)
+    assert recognition is not None
+    if online:
+        assert recognition.attrib.get(ns + "foregroundServiceType") == "specialUse"
+        assert recognition.find("property[@" + ns + "name='android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE']") is not None
+    else:
+        assert ns + "foregroundServiceType" not in recognition.attrib
     allowed = ONLINE_ALLOWED if online else ALLOWED
     assert permissions <= allowed, permissions - allowed
     if online:

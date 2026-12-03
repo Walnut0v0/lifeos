@@ -6,9 +6,18 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 
 object IntegrationHooks {
+    fun focusVisible(context: Context) = Unit
+    fun widgetHint(context: Context) = "点此安排一段专注"
+    fun pauseChanged(context: Context) = Unit
+    fun openPlanChange(activity: Activity) = false
+    fun copyPlanChange(activity: Activity) = Unit
+    fun focusTitle(context: Context): String? = null
+    fun watchesForeground(context: Context): Boolean = false
     fun resume(context: Context) { if (LabStore(context).session()?.planned == true) LabStore(context).stop("OFFLINE_VARIANT") }
     fun tick(context: Context) { if (LabStore(context).session()?.planned == true) LabStore(context).stop("OFFLINE_VARIANT") }
     fun system(context: Context, action: String?) = Unit
+    fun maintainExecution(service: FocusAccessibilityService, active: Boolean) = Unit
+    fun executionStatus() = "OFFLINE_LAB"
     fun stopping(context: Context, code: String, planned: Boolean) = Unit
     fun allows(context: Context, packageName: String): Boolean = false
     fun debug(context: Context, intent: Intent): String? = null

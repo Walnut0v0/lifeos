@@ -15,6 +15,7 @@ class AppRules(private val context: Context) {
     }
     private fun json(key: String): JSONObject = try { JSONObject(prefs.getString(key, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
     private fun category(value: String) = AppCategory.entries.firstOrNull { it.name == value } ?: AppCategory.UNKNOWN
+    val managedSystemApps: Set<String> get() = prefs.getStringSet("managed_system_apps", emptySet())!!.toSet()
     val userCategories: Map<String, AppCategory> get() = json("user_categories").let { j -> j.keys().asSequence().associateWith { category(j.optString(it)) } }
     val appOverrides: Map<String, Boolean> get() = json("app_overrides").let { j -> j.keys().asSequence().filter { j.opt(it) is Boolean }.associateWith { j.getBoolean(it) } }
     val allowedCategories: Set<AppCategory> get() = prefs.getStringSet("allowed_categories", emptySet())!!.map { category(it) }.toSet()
@@ -40,6 +41,17 @@ class AppRules(private val context: Context) {
         val overrides = appOverrides
         val allowed = knownCategories.filter { (pkg, category) -> CategoryAccessPolicy.allows(false, overrides[pkg], category in categories) }.keys
         prefs.edit().putStringSet("whitelist", allowed.toSet()).commit()
+    }
+    fun setManagedSystemApps(packages: Set<String>) {
+        editable()
+        require(packages.size <= 32)
+        val catalog = AppCatalog(context)
+        val apps = catalog.apps().associateBy { it.packageName }
+        require(packages.all { pkg -> apps[pkg]?.let { catalog.canManageSystemApp(it) } == true })
+        val overrides = json("app_overrides")
+        packages.forEach { overrides.put(it, false) }
+        check(prefs.edit().putStringSet("managed_system_apps", packages.toSet()).putString("app_overrides", overrides.toString()).commit())
+        recompute()
     }
     fun setUserCategory(app: LabApp, value: AppCategory?) {
         editable()

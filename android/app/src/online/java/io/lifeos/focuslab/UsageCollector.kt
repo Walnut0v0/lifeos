@@ -114,6 +114,8 @@ object UsageCollector {
     fun upload(context: Context, client: SyncAdapter) {
         val prefs = PlanStore(context).prefs
         val details = prefs.getBoolean("usage_details", false) && prefs.getBoolean("usage_details_upload", false)
+        var summariesUploaded = 0
+        var detailChunksUploaded = 0
         reports(context).forEach { report ->
             if (client is GoogleSheetsAdapter && report.optString("timezone") != FocusExchangeV1.REPORT_ZONE) return@forEach
             if (!prefs.getBoolean("usage_upload", false) || !prefs.getBoolean("usage_enabled", false)) return
@@ -122,6 +124,7 @@ object UsageCollector {
             report.put("retention_days", prefs.getInt("usage_retention", 7).coerceIn(1, 30))
             report.put("has_details", details && intervals != null)
             client.uploadSummary(report.toString())
+            summariesUploaded++
             if (details && intervals != null) {
                 val digest = java.security.MessageDigest.getInstance("SHA-256").digest(intervals.toString().toByteArray()).joinToString("") { "%02x".format(it) }
                 val count = maxOf(1, (intervals.length() + 199) / 200)
@@ -132,10 +135,13 @@ object UsageCollector {
                         .put("batch_id", digest).put("chunk_index", index).put("total_chunks", count)
                         .put("intervals", JSONArray((index * 200 until minOf(intervals.length(), (index + 1) * 200)).map { intervals.getJSONObject(it) }))
                     client.uploadIntervals(batch.toString())
+                    detailChunksUploaded++
                 }
             }
         }
-        prefs.edit().putLong("last_usage_upload", System.currentTimeMillis()).putString("usage_upload_status", "统计已上传").apply()
+        val editor = prefs.edit().putString("usage_upload_status", UsageUploadPresentation.status(summariesUploaded, detailChunksUploaded, prefs.getBoolean("usage_details", false), client is GoogleSheetsAdapter))
+        if (summariesUploaded > 0) editor.putLong("last_usage_upload", System.currentTimeMillis())
+        editor.apply()
     }
     fun clear(context: Context) = synchronized(lock) {
         PlanStore(context).prefs.edit().putBoolean("usage_enabled", false).putBoolean("usage_upload", false)

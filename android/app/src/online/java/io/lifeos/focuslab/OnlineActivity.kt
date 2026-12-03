@@ -1,5 +1,7 @@
 package io.lifeos.focuslab
 
+import io.lifeos.focuslab.ui.theme.LifeOsTheme
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,7 +24,7 @@ import java.time.format.DateTimeFormatter
 class OnlineActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Surface { Panel() } } }
+        setContent { LifeOsTheme { Surface { Panel() } } }
     }
     override fun onResume() { super.onResume(); IntegrationHooks.resume(this@OnlineActivity) }
     @Composable private fun Panel() {
@@ -34,12 +36,15 @@ class OnlineActivity : ComponentActivity() {
         var revision by remember { mutableIntStateOf(0) }
         var reports by remember { mutableStateOf(UsageCollector.reports(this@OnlineActivity)) }
         var preview by remember { mutableStateOf(false) }
+        var advanced by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
         LaunchedEffect(revision) {
             val current = withContext(Dispatchers.IO) { SyncConfig(this@OnlineActivity).read() }
             if (current != credentials) { credentials = current; endpoint = current?.endpoint ?: "" }
         }
+        val focusActive = remember(revision) { LabStore(this@OnlineActivity).isWhitelistSession && LabStore(this@OnlineActivity).phase() == Phase.ACTIVE }
+        PermissionPrompts(this@OnlineActivity, revision * 4, 0)
         fun setting(key: String, checked: Boolean) {
             val editor = plans.prefs.edit().putBoolean(key, checked)
             if (!checked && key == "usage_enabled") editor.putBoolean("usage_upload", false).putBoolean("usage_details_upload", false)
@@ -57,8 +62,8 @@ class OnlineActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { finish() }) { Text("返回计时主页") }
             Text("在线计划", style = MaterialTheme.typography.headlineSmall)
-            Button(onClick = { startActivity(android.content.Intent(this@OnlineActivity, GoogleConnectActivity::class.java)) }) { Text("连接 Google 私有交换表") }
-            val plan = remember(revision) { plans.load() }
+            Button(enabled = !focusActive, onClick = { startActivity(android.content.Intent(this@OnlineActivity, GoogleConnectActivity::class.java)) }) { Text("连接 Google 私有交换表") }
+            val plan = remember(revision) { PlanRuntime.effectivePlan(this@OnlineActivity) }
             Text("版本 ${plan?.revision ?: 0} · ${plans.prefs.getString("execution_status", "尚未取得计划")}")
             Text(plans.prefs.getString("sync_status", "尚未连接私有数据源").orEmpty())
             val requestedRevision = plans.prefs.getLong("change_revision", -1)
@@ -71,24 +76,29 @@ class OnlineActivity : ComponentActivity() {
             }
             Row {
                 Checkbox(plans.armed, { checked -> scope.launch {
-                    try { withContext(Dispatchers.IO) { PlanRuntime.prepare(this@OnlineActivity) }; plans.armed = checked; PlanRuntime.reconcile(this@OnlineActivity, true); revision++ }
+                    try { withContext(Dispatchers.IO) { PlanRuntime.prepare(this@OnlineActivity) }; if (LabStore(this@OnlineActivity).phase() == Phase.ACTIVE) return@launch; plans.armed = checked; PlanRuntime.reconcile(this@OnlineActivity, true); revision++ }
                     catch (_: Exception) { message = "暂不能准备应用规则，自动执行未变更" }
-                } })
+                } }, enabled = !focusActive)
                 Text("按已缓存计划自动执行（无需手动开始）")
             }
-            Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。关闭此开关会解除计划管控。应急结束后，本段结束前不会自动重启。")
+            Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。专注期间连接配置与自动执行开关暂不可更改；可从专注页暂停或申请结束。理由结束后本段不会自动重启。")
             if (plans.prefs.getString("suppressed_task", "").orEmpty().isNotEmpty()) TextButton(onClick = {
-                plans.prefs.edit().remove("suppressed_task").commit(); PlanRuntime.reconcile(this@OnlineActivity, true); revision++
+                plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit(); PlanRuntime.reconcile(this@OnlineActivity, true); revision++
             }) { Text("恢复本段计划执行") }
+            TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起高级连接配置" else "其他私有服务连接（高级）") }
+            if (advanced) {
             OutlinedTextField(endpoint, { endpoint = it }, label = { Text("私有 HTTPS 数据源") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(token, { token = it }, label = { Text(if (credentials != null) "新访问凭证（留空保留）" else "手机访问凭证") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
             Text("Google连接只授权你选中的私有表。下面的HTTPS地址与凭证用于其他受控交换服务，可留空。")
-            Button(onClick = {
+            Button(enabled = !focusActive, onClick = {
+                if (LabStore(this@OnlineActivity).phase() == Phase.ACTIVE) return@Button
                 try { SyncConfig(this@OnlineActivity).save(endpoint, token.ifEmpty { credentials?.token ?: "" }); credentials = SyncConfig(this@OnlineActivity).read(); token = ""; SyncWork.request(this@OnlineActivity, true); message = "已保存，正在同步" }
                 catch (_: Exception) { message = "请检查HTTPS地址和访问凭证" }
             }) { Text("保存连接并同步") }
+            }
             TextButton(onClick = { SyncWork.request(this@OnlineActivity, true); message = "已请求更新，后台频率受系统限制" }) { Text("重新检查更新") }
             Text("后台约15分钟起检查，系统可能延迟；打开应用、解锁和网络恢复会尝试补同步。已缓存计划到点不依赖网络。")
+            TextButton(onClick = { message = if (FocusWidgetProvider.requestPin(this@OnlineActivity)) "请在桌面弹窗确认添加" else "请长按桌面，选择小组件，找到 LifeOS 专注安排" }) { Text("添加桌面小组件") }
             HorizontalDivider()
             Text("申请调整计划", style = MaterialTheme.typography.titleLarge)
             Text("先复制申请，再到ChatGPT说明变更。这里只打开应用，不读取、填写或发送聊天；返回后检查新版本。")
@@ -108,6 +118,7 @@ class OnlineActivity : ComponentActivity() {
             Text("上传目的地：$destination")
             Row { Checkbox(plans.prefs.getBoolean("usage_upload", false), { setting("usage_upload", it); if (it) SyncWork.request(this@OnlineActivity, true) }, enabled = enabled && credentials != null); Text("允许上传日汇总（含按应用时长）") }
             val google = GoogleAuthorization.isGoogle(credentials)
+            if (google && plans.prefs.getBoolean("usage_details", false)) Text("本机详细时段已开启；Google当前仅上传日汇总，详细时段仍只保存在手机。")
             Row { Checkbox(plans.prefs.getBoolean("usage_details_upload", false), { setting("usage_details_upload", it) }, enabled = !google && enabled && plans.prefs.getBoolean("usage_upload", false) && plans.prefs.getBoolean("usage_details", false)); Text(if (google) "Google详细轨迹待历史策略记录适配，当前不上传" else "另外允许上传详细区间") }
             Row { listOf(1, 7, 30).forEach { days -> FilterChip(selected = plans.prefs.getInt("usage_retention", 7) == days, onClick = { plans.prefs.edit().putInt("usage_retention", days).putBoolean("usage_prune_enabled", true).apply(); revision++ }, label = { Text("本地保留${days}天") }) } }
             if (google) Text("点击保留天数启用本机自动清理。Google表内历史记录不会自动删除。")
@@ -134,7 +145,7 @@ class OnlineActivity : ComponentActivity() {
                 val result = withContext(Dispatchers.IO) { runCatching { require(current != null); SyncWorker.deleteRemote(current) } }
                 message = if (result.isSuccess) "已删除此交换服务中的统计，上传已关闭" else "未能确认云端删除，请检查连接后重试"
             } }) { Text("删除私有交换服务中的统计") }
-            TextButton(onClick = { plans.armed = false; PlanRuntime.reconcile(this@OnlineActivity, true); SyncConfig(this@OnlineActivity).clear(); credentials = null; token = ""; endpoint = ""; setting("usage_upload", false); message = "已断开同步，计划自动执行关闭" }) { Text("断开私有同步") }
+            TextButton(onClick = { SyncConfig(this@OnlineActivity).clear(); credentials = null; token = ""; endpoint = ""; setting("usage_upload", false); message = "已断开同步与后续上传；已缓存计划仍按原时段执行" }) { Text("断开私有同步") }
             if (message.isNotEmpty()) Text(message)
         }
     }

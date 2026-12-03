@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhitelistPolicyTest {
+    @Test fun refreshingManagedSnapshotClosesNewAppGapWithoutRemovingSafety() {
+        val old = setOf("test.old")
+        val refreshed = old + "test.new"
+        assertFalse(WhitelistPolicy.blocks(true, "test.new" in old, false, false, true))
+        assertTrue(WhitelistPolicy.blocks(true, "test.new" in refreshed, false, false, true))
+        assertFalse(WhitelistPolicy.blocks(true, "test.new" in refreshed, true, false, true))
+        assertFalse(WhitelistPolicy.blocks(true, "test.new" in refreshed, false, true, true))
+    }
     @Test fun selectedAppIsAllowedWhileOtherManagedAppsAreBlocked() {
         assertFalse(WhitelistPolicy.blocks(true, true, true, false, true))
         assertTrue(WhitelistPolicy.blocks(true, true, false, false, true))

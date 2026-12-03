@@ -1,5 +1,7 @@
 package io.lifeos.focuslab
 
+import io.lifeos.focuslab.ui.components.TodaySchedule
+
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -15,6 +17,21 @@ import androidx.compose.runtime.Composable
 import org.json.JSONObject
 
 object IntegrationHooks {
+    private val catalogExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private fun requestSync(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        catalogExecutor.execute {
+            try { SyncWork.request(app, force) }
+            catch (_: Exception) { LabStore(app).log("SYNC_SCHEDULING_FAILED") }
+        }
+    }
+    private fun refreshCatalog(context: Context) {
+        val app = context.applicationContext
+        catalogExecutor.execute {
+            try { PlanRuntime.prepare(app); PlanRuntime.reconcile(app) }
+            catch (_: Exception) { LabStore(app).log("CATALOG_REFRESH_FAILED") }
+        }
+    }
     private var initialized = false
     @Synchronized private fun initialize(context: Context) {
         if (initialized) return
@@ -26,15 +43,28 @@ object IntegrationHooks {
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(receiver, filter)
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { SyncWork.request(app) }
+            override fun onAvailable(network: Network) { requestSync(app) }
         })
-        SyncWork.schedule(app)
+        val packages = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { refreshCatalog(context) }
+        }
+        val packageFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED); addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(packages, packageFilter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(packages, packageFilter)
+        catalogExecutor.execute {
+            try { SyncWork.schedule(app) }
+            catch (_: Exception) { LabStore(app).log("SYNC_SCHEDULING_FAILED") }
+        }
         initialized = true
     }
     fun resume(context: Context) {
         initialize(context)
+        refreshCatalog(context)
         PlanRuntime.reconcile(context, true)
-        SyncWork.request(context, ChangeAccess.returned())
+        requestSync(context, ChangeAccess.returned())
     }
     fun tick(context: Context) {
         initialize(context); PlanRuntime.tick(context)
@@ -43,18 +73,68 @@ object IntegrationHooks {
     fun system(context: Context, action: String?) {
         initialize(context)
         PlanRuntime.reconcile(context, true)
-        if (action != "PLAN_BOUNDARY" && action != "START" && action != "END") SyncWork.request(context)
+        if (action != "PLAN_BOUNDARY" && action != "START" && action != "END") requestSync(context)
     }
-    fun stopping(context: Context, code: String, planned: Boolean) = PlanRuntime.stopping(context, code, planned)
+    fun stopping(context: Context, code: String, planned: Boolean) {
+        ExecutionGuard.cancel(context)
+        FocusExecution.end(FocusAccessibilityService.live)
+        PlanRuntime.stopping(context, code, planned)
+    }
+    fun maintainExecution(service: FocusAccessibilityService, active: Boolean) {
+        FocusExecution.update(service, active)
+        if (active) ExecutionGuard.update(service) else ExecutionGuard.cancel(service)
+    }
+    fun executionStatus() = FocusExecution.status
     fun allows(context: Context, packageName: String) = ChangeAccess.allows(packageName)
+    fun focusVisible(context: Context) = FocusArrival.visible(context)
+    fun widgetHint(context: Context): String {
+        val now = System.currentTimeMillis()
+        val plan = PlanRuntime.effectivePlan(context) ?: return "尚未同步安排"
+        if (ScheduleEngine.resolve(plan, now).expired) return "计划已过期，请打开应用更新"
+        val activeStart = LabStore(context).session()?.takeIf { LabStore(context).phase() == Phase.ACTIVE }?.start
+        val task = plan.tasks.sortedBy { it.start }.firstOrNull { it.mode == "focus" && it.end > now && it.start != activeStart } ?: return "暂无后续专注"
+        return (if (task.start <= now) "当前计划 " else "下一段 ") + FocusPresentation.range(task.start, task.end)
+    }
+    fun pauseChanged(context: Context) { PlanRuntime.reconcile(context, true) }
+    fun openPlanChange(activity: Activity) = ChangeAccess.open(activity)
+    fun copyPlanChange(activity: Activity) = ChangeAccess.copy(activity)
+    fun focusTitle(context: Context): String? {
+        val session = LabStore(context).session()?.takeIf { it.planned } ?: return null
+        return ScheduleEngine.resolve(PlanRuntime.effectivePlan(context), System.currentTimeMillis()).task
+            ?.takeIf { it.start == session.start && it.end == session.end }?.title?.ifBlank { "计划专注" }
+    }
+    fun watchesForeground(context: Context): Boolean {
+        val plans = PlanStore(context)
+        if (!plans.armed) return false
+        val plan = PlanRuntime.effectivePlan(context) ?: return false
+        val now = System.currentTimeMillis()
+        if (ScheduleEngine.resolve(plan, now).expired) return false
+        val suppressed = plans.prefs.getString("suppressed_task", "")
+        return plan.tasks.any { it.mode == "focus" && it.end > now && PlanRuntime.suppressedKey(it) != suppressed }
+    }
     @Composable fun Status(activity: Activity, pulse: Int) {
-        val plans = PlanStore(activity)
-        val decision = ScheduleEngine.resolve(plans.load(), System.currentTimeMillis())
-        decision.task?.let { Text(it.title.ifBlank { "计划专注" }) }
-        Text(plans.prefs.getString("execution_status", "尚未连接在线计划").orEmpty())
-        TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("计划、统计与申请调整") }
+        val plans = androidx.compose.runtime.remember(activity) { PlanStore(activity) }
+        val now = System.currentTimeMillis()
+        val plan = androidx.compose.runtime.remember(pulse / 4) { PlanRuntime.effectivePlan(activity) }
+        TodaySchedule(plan?.tasks.orEmpty(), now, plan == null || !ScheduleEngine.resolve(plan, now).expired)
+        Text(plans.prefs.getString("execution_status", "尚未连接在线计划").orEmpty(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { activity.startActivity(Intent(activity, OnlineActivity::class.java)) }) { Text("管理计划 · 同步与复盘") }
     }
     fun debug(context: Context, intent: Intent): String? = when (intent.getStringExtra("operation")) {
+        "execution_guard_status" -> ExecutionGuard.snapshot().toString()
+        "arrival_retest" -> {
+            val store = LabStore(context)
+            require(store.phase() == Phase.ACTIVE && store.session()?.planned == true && !store.paused)
+            require(store.targets.size == 1)
+            val target = store.targets.first()
+            require(!AppCatalog(context).protected(target))
+            val launch = context.packageManager.getLaunchIntentForPackage(target) ?: error("TEST_TARGET_UNAVAILABLE")
+            PlanStore(context).prefs.edit().remove("arrival_attempted").remove("arrival_visible").putString("arrival_status", "TEST_WAITING").commit()
+            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "BOUNDED_ARRIVAL_RETEST_REQUESTED"
+        }
+        "arrival_status" -> JSONObject().put("status", PlanStore(context).prefs.getString("arrival_status", "NONE"))
+            .put("widget_count", FocusWidgetProvider.count(context)).toString()
         "google_connect" -> {
             context.startActivity(Intent(context, GoogleConnectActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "GOOGLE_CONNECT_OPENED"
@@ -73,16 +153,27 @@ object IntegrationHooks {
             PlanRuntime.reconcile(context, true)
             "AUTO_EXECUTION_UPDATED"
         }
-        "online_sync" -> { SyncWork.request(context, true); "SYNC_QUEUED" }
+        "online_sync" -> { requestSync(context, true); "SYNC_QUEUED" }
+        "online_resume_current" -> {
+            // Same explicit action as the visible "恢复本段计划执行" button, guarded by DUMP in debug.
+            val plans = PlanStore(context)
+            if (!plans.armed || FocusAccessibilityService.live == null || !usageGranted(context) ||
+                ScheduleEngine.resolve(PlanRuntime.effectivePlan(context), System.currentTimeMillis()).task == null) "CURRENT_TASK_NOT_READY"
+            else {
+                plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit()
+                PlanRuntime.reconcile(context, true)
+                "CURRENT_TASK_RESUMED"
+            }
+        }
         "online_status" -> {
             val plans = PlanStore(context)
-            val decision = ScheduleEngine.resolve(plans.load(), System.currentTimeMillis())
+            val decision = ScheduleEngine.resolve(PlanRuntime.effectivePlan(context), System.currentTimeMillis())
             JSONObject().put("revision", plans.load()?.revision ?: 0).put("logical_active", decision.task != null)
                 .put("armed", plans.armed).put("planned_session", LabStore(context).session()?.planned == true)
                 .put("phase", LabStore(context).phase().name).put("last_sync", plans.prefs.getLong("last_sync", 0))
                 .put("sync_status", plans.prefs.getString("sync_status", ""))
                 .put("execution_status", plans.prefs.getString("execution_status", ""))
-                .put("service_connected", FocusAccessibilityService.live != null).put("usage_enabled", plans.prefs.getBoolean("usage_enabled", false))
+                .put("accessibility_enabled", FocusPermissions.accessibilityEnabled(context)).put("service_connected", FocusAccessibilityService.live != null).put("usage_enabled", plans.prefs.getBoolean("usage_enabled", false))
                 .put("google_check", plans.prefs.getString("google_check", ""))
                 .put("usage_report_count", UsageCollector.reports(context).size).toString()
         }

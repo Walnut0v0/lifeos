@@ -22,24 +22,42 @@ class FocusAccessibilityService : AccessibilityService() {
     private lateinit var store: LabStore
     private var foreground: String? = null
     private var foregroundAt = 0L
+    private var lastOrdinaryPackage: String? = null
+    private var partialSystemUi = false
+    private var protectedAtWall = 0L
+    private var latestWindowTime = 0L
+    private var staleEvents = 0L
+    private var maxEventDelay = 0L
+    private var lastStaleReport = 0L
+    private var lostWindowPackage: String? = null
+    private var lostWindowAt = 0L
+    private var pulse: ExecutionPulse? = null
+    fun continuitySnapshot() = org.json.JSONObject().put("stale_events", staleEvents).put("max_event_delay_ms", maxEventDelay)
+        .put("confirmation_after_system_ui", lastOrdinaryPackage?.let { ForegroundProbe.confirmedAt(it) > protectedAtWall } ?: false)
+        .put("system_ui_partial", partialSystemUi).put("candidate_matches_previous", ForegroundProbe.observeCurrent(this) == lastOrdinaryPackage)
+        .put("settings_root_blocked", settingsBlocked(foreground)).put("settings_controls_resolved", SettingsEntryCatalog.entries(this).controls.isNotEmpty())
+        .put("execution_foreground", IntegrationHooks.executionStatus()).put("overlay_attached", overlay?.isAttachedToWindow == true)
+        .put("pulse", pulse?.snapshot() ?: org.json.JSONObject.NULL)
+    private fun settingsBlocked(pkg: String?) = SettingsEntryCatalog.isSettings(this, pkg) && SettingsEntryCatalog.blocks(this, store, pkg, unlocked())
     private var overlay: View? = null
-    private var overlayTimer: TextView? = null
-    private var exitButton: Button? = null
-    private var exitCancelButton: Button? = null
-    private var exitAt = 0L
+    private var overlayRing: FocusRingView? = null
     private var overlayAt = 0L
     private var overlayWindowId = -1
     private var lastAction = 0L
     private var lastPhase = Phase.IDLE
+    private var lastPaused = false
     private val recentActions = ArrayDeque<Long>()
     private val tick = object : Runnable {
         override fun run() {
+            pulse?.begin()
             try { reconcile() } catch (_: Exception) { store.stop("SERVICE_FAULT") }
+            finally { runCatching { val active = store.phase() == Phase.ACTIVE; pulse?.finish(active, EnforcementHealth.state(active, usageGranted(this@FocusAccessibilityService))) } }
             handler.postDelayed(this, 250)
         }
     }
     override fun onServiceConnected() {
         reference = java.lang.ref.WeakReference(this); store = LabStore(this)
+        pulse?.stop(); pulse = ExecutionPulse(this)
         store.log("SERVICE_CONNECTED")
         try { store.reschedule() } catch (_: Exception) { store.stop("CONNECT_FAULT") }
         handler.post(tick)
@@ -48,14 +66,33 @@ class FocusAccessibilityService : AccessibilityService() {
         if (!::store.isInitialized || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         // No text, source, className, nodes, screenshots or window hierarchy is accessed.
         val pkg = event.packageName?.toString()
+        refreshOverlayWindowId()
         val ownWindowId = overlayWindowId
         // Compare window metadata with our own View; this does not retrieve screen content.
         // A vendor can attribute our overlay's event to a different package.
-        if (overlay != null && ((ownWindowId >= 0 && event.windowId == ownWindowId) ||
-                ((ownWindowId < 0 || event.windowId < 0) && pkg == packageName))) {
+        if (OwnOverlayWindowPolicy.matches(overlay?.isAttachedToWindow == true, ownWindowId, event.windowId, pkg == packageName)) {
             store.log("OVERLAY_SELF_WINDOW_IGNORED")
             return
         }
+        val eventNow = SystemClock.uptimeMillis()
+        if (!ExecutionContinuityPolicy.freshWindow(eventNow, event.eventTime, latestWindowTime)) {
+            staleEvents++; maxEventDelay = maxOf(maxEventDelay, (eventNow - event.eventTime).coerceAtLeast(0))
+            if (eventNow - lastStaleReport > 5000) { lastStaleReport = eventNow; RuntimeJournal.record(this, "LATE_WINDOW_DROPPED", (eventNow - event.eventTime).coerceAtLeast(0)) }
+            // Discard an out-of-order event without erasing newer fresh window evidence.
+            if (WindowRecoveryPolicy.keepsNewerWindow(eventNow, event.eventTime, latestWindowTime)) return
+            // An old target window is only a hint, never authority to attach an overlay.
+            lostWindowPackage = pkg?.takeIf { it in store.blockedApps && !AppCatalog(this, store.isWhitelistSession).protected(it) }
+            lostWindowAt = if (event.eventTime > 0 && event.eventTime <= eventNow)
+                System.currentTimeMillis() - (eventNow - event.eventTime) else 0
+            foreground = null; foregroundAt = 0; partialSystemUi = false
+            EnforcementHealth.decision("STALE_WINDOW_EVENT")
+            clearOverlay("窗口事件已过时，等待新鲜前台信息")
+            return
+        }
+        latestWindowTime = event.eventTime
+        lostWindowPackage = null; lostWindowAt = 0
+        // Only the public Activity component of the verified Settings package is read by UsageStats.
+        if (SettingsEntryCatalog.isSettings(this, pkg)) ForegroundProbe.observeCurrent(this, force = true)
         // Only fixed roles/flags during a test; never persist package names, class names or UI text.
         if (store.phase() == Phase.ACTIVE) {
             val role = try {
@@ -63,17 +100,17 @@ class FocusAccessibilityService : AccessibilityService() {
                     pkg == null -> "UNKNOWN"
                     pkg == packageName -> "LAB"
                     pkg in store.blockedApps -> "TARGET"
-                    AppCatalog(this).isHome(pkg) -> "HOME"
-                    AppCatalog(this).protected(pkg) -> "PROTECTED"
+                    AppCatalog(this, store.isWhitelistSession).isHome(pkg) -> "HOME"
+                    AppCatalog(this, store.isWhitelistSession).protected(pkg) -> "PROTECTED"
                     else -> "OTHER"
                 }
             } catch (_: Exception) { "UNRESOLVED" }
             store.log("WINDOW_${role}_${if (event.isFullScreen) "FULL" else "PARTIAL"}_${if (overlay != null) "COVERED" else "OPEN"}", SystemClock.uptimeMillis() - event.eventTime)
         }
-        // Only an explicitly enabled, at-most-60-second test may consult recent usage metadata.
+        // Usage evidence is enabled only for a bounded Lab test or an opted-in focus session.
         // Full home events and all other protected/system windows still release immediately.
         val auxiliaryLauncherEvent = try {
-            if (overlay != null && pkg != null && !event.isFullScreen && store.phase() == Phase.ACTIVE && AppCatalog(this).isHome(pkg)) {
+            if (overlay != null && pkg != null && !event.isFullScreen && store.phase() == Phase.ACTIVE && AppCatalog(this, store.isWhitelistSession).isHome(pkg)) {
                 val decision = ForegroundProbe.decision(this, store.blockedApps)
                 store.log(decision)
                 decision == "ASSIST_TARGET_CONFIRMED"
@@ -83,50 +120,99 @@ class FocusAccessibilityService : AccessibilityService() {
             store.log("LAUNCHER_AUXILIARY_EVENT_TARGET_STILL_RESUMED")
             return
         }
+        partialSystemUi = pkg == "com.android.systemui" && !event.isFullScreen
+        protectedAtWall = if (partialSystemUi) System.currentTimeMillis() - (eventNow - event.eventTime) else 0
+        if (pkg != null && pkg != packageName && (!AppCatalog(this, store.isWhitelistSession).protected(pkg) || settingsBlocked(pkg))) lastOrdinaryPackage = pkg
         foreground = pkg
         foregroundAt = SystemClock.elapsedRealtime()
         if (pkg != null && pkg != packageName) { lastExternalPackage = pkg; eventCount++ }
         if (pkg == "com.android.settings") store.log("SETTINGS_WINDOW_OBSERVED")
-        try { enforce(event.eventTime) } catch (_: Exception) { store.stop("EVENT_FAULT") }
+        try { enforce(event.eventTime) } catch (error: Exception) {
+            store.log(when (error) {
+                is android.content.pm.PackageManager.NameNotFoundException -> "EVENT_PACKAGE_MISSING"
+                is SecurityException -> "EVENT_SECURITY_FAILURE"
+                is WindowManager.BadTokenException -> "EVENT_WINDOW_TOKEN_FAILURE"
+                else -> "EVENT_OTHER_FAILURE"
+            })
+            clearOverlay("窗口识别异常，暂时放行"); store.stop("EVENT_FAULT")
+        }
     }
     private fun unlocked(): Boolean = !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
         getSystemService(PowerManager::class.java).isInteractive
     fun reconcile() {
         IntegrationHooks.tick(this)
+        pulse?.stage = "USAGE"
+        val watch = IntegrationHooks.watchesForeground(this) || store.isWhitelistSession
+        val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
+        if (observed != null && WindowRecoveryPolicy.mayReconfirm(phase == Phase.ACTIVE, store.paused,
+                unlocked(), foreground == null, observed == lostWindowPackage && observed in store.blockedApps &&
+                    !AppCatalog(this, store.isWhitelistSession).protected(observed), lostWindowAt,
+                ForegroundProbe.resumedAt(observed), System.currentTimeMillis())) {
+            foreground = observed; foregroundAt = SystemClock.elapsedRealtime()
+            lastOrdinaryPackage = observed; lostWindowPackage = null; lostWindowAt = 0
+            RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_STALE")
+        }
+        if (observed != null && SystemUiRecoveryPolicy.mayReconfirm(partialSystemUi, phase == Phase.ACTIVE,
+                store.paused, unlocked(), observed == lastOrdinaryPackage && (observed in store.blockedApps || settingsBlocked(observed)) && (!AppCatalog(this, store.isWhitelistSession).protected(observed) || settingsBlocked(observed)),
+                protectedAtWall, ForegroundProbe.confirmedAt(observed), System.currentTimeMillis())) {
+            foreground = observed; foregroundAt = SystemClock.elapsedRealtime(); partialSystemUi = false
+            RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_SYSTEM_UI")
+        }
+        pulse?.stage = "POLICY"
+        val paused = store.paused
+        IntegrationHooks.maintainExecution(this, phase == Phase.ACTIVE)
+        if (paused != lastPaused) {
+            lastPaused = paused
+            if (phase == Phase.ACTIVE && store.isWhitelistSession) store.notice()
+        }
         if (store.isWhitelistSession && phase == Phase.ACTIVE && !usageGranted(this)) { store.stop("WHITELIST_PERMISSION_LOST"); return }
         if (phase != lastPhase) {
             store.log(if (phase == Phase.ACTIVE) "STATE_ACTIVE" else "STATE_INACTIVE")
-            // Use only a recent known foreground package at the start boundary; otherwise await an event.
-            if (phase == Phase.ACTIVE && SystemClock.elapsedRealtime() - foregroundAt < 5_000) enforce(null)
+            // A continuous usage candidate must agree with the last observed window package.
+            if (phase == Phase.ACTIVE && unlocked()) {
+                if (observed != null && observed == foreground) enforce(null)
+                else if (SystemClock.elapsedRealtime() - foregroundAt < 5_000) enforce(null)
+            }
             lastPhase = phase
         }
+        // Unlock can happen within one active phase: use continuous usage evidence, not a stale window event.
+        if (phase == Phase.ACTIVE && overlay == null && observed != null && observed == foreground && (observed in store.blockedApps || settingsBlocked(observed))) enforce(null)
+        if (SettingsEntryCatalog.isSettings(this, foreground) && !settingsBlocked(foreground)) clearOverlay("系统控制或未知设置页面保持放行")
         if (phase != Phase.ACTIVE) clearOverlay("计时已结束或测试已停止")
         else if (!unlocked()) clearOverlay("手机已锁屏或屏幕已关闭，已让出画面")
         else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
-        overlayTimer?.text = countdownText(store.remainingMillis())
-        if (exitAt > 0) {
-            val wait = (exitAt - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-            exitButton?.text = if (wait > 0) "再等 ${(wait + 999) / 1000} 秒后可结束" else "确认结束专注"
-        }
+        EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && ((observed !in store.blockedApps && !settingsBlocked(observed)) || overlay?.isAttachedToWindow == true))
+        overlayRing?.refresh()
+        pulse?.stage = "WIDGET"
+        FocusWidgetProvider.tick(this)
         if (!store.isWhitelistSession && overlay != null && SystemClock.elapsedRealtime() - overlayAt > 10_000) store.stop("OVERLAY_SAFETY_TIMEOUT")
     }
     private fun enforce(eventAt: Long?) {
         if (!store.isWhitelistSession && store.mode == "DETECT") { clearOverlay("当前模式只检测，不显示拦截画面"); return }
         val pkg = foreground
-        if (pkg == null) { clearOverlay("收到无法识别所属应用的窗口事件，已让出画面"); return }
-        if (!unlocked()) { clearOverlay("手机已锁屏或屏幕已关闭，已让出画面"); return }
-        if (store.phase() != Phase.ACTIVE) { clearOverlay("计时已结束或测试已停止"); return }
-        if (pkg !in store.blockedApps) {
+        if (pkg == null) { EnforcementHealth.decision("UNKNOWN_WINDOW"); clearOverlay("收到无法识别所属应用的窗口事件，已让出画面"); return }
+        if (!unlocked()) { EnforcementHealth.decision("LOCKED_OR_SCREEN_OFF"); clearOverlay("手机已锁屏或屏幕已关闭，已让出画面"); return }
+        if (store.phase() != Phase.ACTIVE) { EnforcementHealth.decision("NO_ACTIVE_SESSION"); clearOverlay("计时已结束或测试已停止"); return }
+        val restrictedSettings = settingsBlocked(pkg)
+        if (!restrictedSettings && pkg !in store.blockedApps) {
+            EnforcementHealth.decision(when {
+                store.paused -> "ALLOW_PAUSE"
+                pkg == packageName -> "ALLOW_SELF"
+                AppCatalog(this, store.isWhitelistSession).protected(pkg) -> "ALLOW_PROTECTED"
+                pkg in store.whitelist -> "ALLOW_WHITELIST"
+                IntegrationHooks.allows(this, pkg) -> "ALLOW_TEMPORARY"
+                else -> "ALLOW_UNMANAGED"
+            })
             val reason = when {
                 pkg == packageName -> "已返回 LifeOS 页面，覆盖层已撤下"
-                AppCatalog(this).protected(pkg) -> "收到系统或受保护应用窗口事件，已让出画面；计时仍继续"
+                AppCatalog(this, store.isWhitelistSession).protected(pkg) -> "收到系统或受保护应用窗口事件，已让出画面；计时仍继续"
                 else -> "收到未选中应用的窗口事件，已让出画面；计时仍继续"
             }
             clearOverlay(reason); return
         }
-        if (!FocusPolicy.shouldBlock(true, true, AppCatalog(this).protected(pkg), unlocked())) { clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
-        if (store.isWhitelistSession && !WhitelistPolicy.blocks(true, pkg in store.managedApps, pkg in store.whitelist, false, unlocked())) { clearOverlay("此应用可正常使用"); return }
+        if (!restrictedSettings && !FocusPolicy.shouldBlock(true, true, AppCatalog(this, store.isWhitelistSession).protected(pkg), unlocked())) { EnforcementHealth.decision("TARGET_PROTECTED"); clearOverlay("当前窗口属于受保护应用，已让出画面"); return }
+        if (!restrictedSettings && store.isWhitelistSession && !WhitelistPolicy.blocks(true, pkg in store.managedApps, pkg in store.whitelist, false, unlocked())) { clearOverlay("此应用可正常使用"); return }
         val now = SystemClock.elapsedRealtime()
         if (overlay != null) return
         if (now - lastAction < 800) {
@@ -137,50 +223,68 @@ class FocusAccessibilityService : AccessibilityService() {
         while (recentActions.isNotEmpty() && now - recentActions.first() > 10_000) recentActions.removeFirst()
         if (recentActions.size >= 8) { store.stop("LOOP_GUARD_STOP"); return }
         recentActions.addLast(now); lastAction = now
-        when (if (store.isWhitelistSession) "OVERLAY" else store.mode) {
+        EnforcementHealth.decision("BLOCK_ATTEMPT")
+        store.log("BLOCK_ATTEMPT")
+        if (restrictedSettings) store.log("SETTINGS_ENTRY_BLOCKED")
+        // A known ordinary Settings homepage is exited instead of remaining underneath
+        // an overlay that a transient SystemUI window can legitimately remove.
+        when (if (restrictedSettings) "HOME" else if (store.isWhitelistSession) "OVERLAY" else store.mode) {
             "HOME" -> {
                 val success = performGlobalAction(GLOBAL_ACTION_HOME)
                 store.log(if (success) "HOME_REQUEST_ACCEPTED" else "HOME_REQUEST_FAILED", eventAt?.let { SystemClock.uptimeMillis() - it })
                 if (!success) store.stop("HOME_FAIL_OPEN")
             }
-            "OVERLAY" -> { showOverlay(); store.log("OVERLAY_ATTACHED", eventAt?.let { SystemClock.uptimeMillis() - it }) }
+            "OVERLAY" -> { showOverlay(); EnforcementHealth.decision("OVERLAY_ATTACHED"); store.log("OVERLAY_ATTACHED", eventAt?.let { SystemClock.uptimeMillis() - it }) }
             "DETECT" -> Unit
             else -> store.stop("MODE_INVALID")
         }
     }
+    fun canPresentPlannedFocus(): Boolean = try {
+        val pkg = foreground
+        val safe = pkg != null && (pkg == packageName || AppCatalog(this, store.isWhitelistSession).isHome(pkg) || !AppCatalog(this, store.isWhitelistSession).protected(pkg))
+        FocusArrivalPolicy.shouldRequest(store.phase() == Phase.ACTIVE && store.session()?.planned == true,
+            store.paused, unlocked(), safe && pkg == ForegroundProbe.observeCurrent(this), store.focusKey, "")
+    } catch (_: Exception) { false }
+    fun presentPlannedFocus(): Boolean {
+        if (!canPresentPlannedFocus()) return false
+        return try {
+            startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            store.log("FOCUS_ARRIVAL_REQUESTED")
+            true
+        } catch (_: Exception) { store.log("FOCUS_ARRIVAL_UNAVAILABLE"); false }
+    }
+    fun recoveryReady(): Boolean = try {
+        val pkg = foreground
+        unlocked() && pkg != null && AppCatalog(this, store.isWhitelistSession).known(pkg) && ForegroundProbe.observeCurrent(this) == pkg
+    } catch (_: Exception) { false }
     fun recheckForeground() { try { enforce(null) } catch (_: Exception) { store.stop("FOREGROUND_RECHECK_FAULT") } }
     private fun showOverlay() {
         if (overlay != null) return
         val whitelistMode = store.isWhitelistSession
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(32, 64, 32, 64); setBackgroundColor(Color.rgb(241, 245, 249))
+            val dp = resources.displayMetrics.density
+            setPadding((22 * dp).toInt(), (20 * dp).toInt(), (22 * dp).toInt(), (20 * dp).toInt()); setBackgroundColor(if (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) Color.rgb(23, 34, 29) else Color.rgb(245, 247, 243))
             if (whitelistMode) {
-                addView(TextView(context).apply { text = "正在专注"; textSize = 22f; setTextColor(Color.BLACK) })
-                overlayTimer = TextView(context).apply { text = countdownText(store.remainingMillis()); textSize = 64f; gravity = Gravity.CENTER; setTextColor(Color.rgb(36, 88, 68)) }
-                addView(overlayTimer)
-                addView(TextView(context).apply { text = "从白名单中打开需要的应用"; textSize = 16f; setTextColor(Color.DKGRAY) })
-                val apps = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                store.whitelist.sorted().forEach { allowed ->
+                addView(TextView(context).apply { text = "正在专注"; textSize = 22f; setTextColor(if (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) Color.rgb(233, 236, 232) else Color.rgb(32, 39, 34)) })
+                overlayRing = FocusRingView(context)
+                addView(overlayRing, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (minOf(240, (resources.configuration.screenHeightDp - 300).coerceAtLeast(100)) * resources.displayMetrics.density).toInt()))
+                addView(TextView(context).apply { text = "需要用到的应用，都在白名单里"; textSize = 14f; setTextColor(if (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) Color.rgb(186, 195, 188) else Color.rgb(86, 99, 91)); gravity = Gravity.CENTER })
+                addView(Button(context).apply { text = "打开白名单应用"; setOnClickListener {
                     try {
-                        val label = packageManager.getApplicationLabel(packageManager.getApplicationInfo(allowed, 0))
-                        apps.addView(Button(context).apply { text = label; setOnClickListener { if (!FocusActions.openAllowed(this@FocusAccessibilityService, allowed)) Toast.makeText(context, "暂时无法打开，请返回计时页重试", Toast.LENGTH_SHORT).show() } })
-                    } catch (_: Exception) { }
-                }
-                if (store.whitelist.isEmpty()) apps.addView(TextView(context).apply { text = "本次未添加白名单应用"; setTextColor(Color.DKGRAY) })
-                addView(ScrollView(context).apply { addView(apps) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                        startActivity(android.content.Intent(this@FocusAccessibilityService, MainActivity::class.java).putExtra("open_allowed_apps", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        clearOverlay("已打开白名单入口")
+                    } catch (_: Exception) { Toast.makeText(context, "请从通知或桌面打开 LifeOS", Toast.LENGTH_SHORT).show() }
+                } })
+                addView(Space(context), LinearLayout.LayoutParams(1, 0, 1f))
                 addView(Button(context).apply { text = "返回计时主页"; setOnClickListener {
                     try { startActivity(android.content.Intent(this@FocusAccessibilityService, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); clearOverlay("已返回计时主页") }
                     catch (_: Exception) { Toast.makeText(context, "请从通知或桌面打开 LifeOS", Toast.LENGTH_SHORT).show() }
                 } })
-                exitButton = Button(context).apply { text = "申请结束专注"; setOnClickListener {
-                    if (exitAt == 0L) { exitAt = SystemClock.elapsedRealtime() + 10_000; exitCancelButton?.visibility = View.VISIBLE }
-                    else if (SystemClock.elapsedRealtime() >= exitAt) store.stop("WHITELIST_CONFIRMED_EXIT")
-                } }
-                addView(exitButton)
-                exitCancelButton = Button(context).apply { text = "继续专注"; visibility = View.GONE; setOnClickListener { exitAt = 0; exitButton?.text = "申请结束专注"; visibility = View.GONE } }
-                addView(exitCancelButton)
-                addView(Button(context).apply { text = "遇到误拦截？应急解除"; setOnClickListener { store.stop("WHITELIST_EMERGENCY_STOP") } })
+                addView(Button(context).apply { text = "暂停 / 申请结束"; setOnClickListener {
+                    try { startActivity(android.content.Intent(this@FocusAccessibilityService, MainActivity::class.java).putExtra("request_exit", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); clearOverlay("已打开暂停与结束申请") }
+                    catch (_: Exception) { Toast.makeText(context, "请从通知或桌面打开 LifeOS", Toast.LENGTH_SHORT).show() }
+                } })
             } else {
                 addView(TextView(context).apply { text = "专注拦截测试\n\n覆盖层最多显示 10 秒，随后自动停止本次测试。"; textSize = 22f; setTextColor(Color.BLACK) })
                 addView(Button(context).apply { text = "返回桌面"; setOnClickListener { performGlobalAction(GLOBAL_ACTION_HOME); clearOverlay("已点击返回桌面，计时仍继续") } })
@@ -189,32 +293,66 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        getSystemService(WindowManager::class.java).addView(layout, params)
-        overlay = layout; overlayAt = SystemClock.elapsedRealtime()
-        // Assign an event source to OUR View to obtain its window metadata. Never read a node/source.
+        val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val background = if (dark) Color.rgb(23, 34, 29) else Color.rgb(245, 247, 243)
+        val ink = if (dark) Color.rgb(178, 208, 190) else Color.rgb(49, 92, 75)
+        if (whitelistMode) for (i in 0 until layout.childCount) {
+            (layout.getChildAt(i) as? Button)?.apply {
+                isAllCaps = false; minHeight = (48 * resources.displayMetrics.density).toInt()
+                backgroundTintList = android.content.res.ColorStateList.valueOf(if (dark) Color.rgb(48, 70, 58) else Color.rgb(225, 236, 227))
+                setTextColor(if (text.toString().contains("应急")) if (dark) Color.rgb(255, 180, 171) else Color.rgb(160, 48, 40) else ink)
+            }
+        }
+        val content: View = if (whitelistMode) {
+            val controls = layout.getChildAt(layout.childCount - 1)
+            layout.removeView(controls)
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(background)
+                addView(ScrollView(context).apply { isFillViewport = true; addView(layout) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        } else ScrollView(this).apply { isFillViewport = true; addView(layout) }
+        getSystemService(WindowManager::class.java).addView(content, params)
+        overlay = content; overlayAt = SystemClock.elapsedRealtime()
+        refreshOverlayWindowId()
+        store.overlayStatus = "覆盖层已显示；若画面消失后仍显示此提示，需进一步检查系统窗口行为"
+    }
+    private fun refreshOverlayWindowId() {
+        val content = overlay?.takeIf { it.isAttachedToWindow } ?: return
+        // The system may assign this ID after addView returns. Read only OUR View's metadata.
         @Suppress("DEPRECATION")
         val ownEvent = AccessibilityEvent.obtain()
-        try { ownEvent.setSource(layout); overlayWindowId = ownEvent.windowId }
+        try {
+            ownEvent.setSource(content)
+            val id = ownEvent.windowId
+            if (id >= 0 && id != overlayWindowId) {
+                overlayWindowId = id
+                store.log("OWN_OVERLAY_ID_REFRESHED")
+            }
+        }
         finally { @Suppress("DEPRECATION") ownEvent.recycle() }
-        store.overlayStatus = "覆盖层已显示；若画面消失后仍显示此提示，需进一步检查系统窗口行为"
     }
     fun clearOverlay(reason: String = "测试已停止或配置已重置") {
         if (overlay == null) return
         overlay?.let { try { getSystemService(WindowManager::class.java).removeViewImmediate(it) } catch (_: Exception) { } }
         overlay = null
-        overlayTimer = null
-        exitButton = null; exitCancelButton = null; exitAt = 0
+        overlayRing = null
         overlayWindowId = -1
         if (::store.isInitialized) {
             store.overlayStatus = reason
             store.log("OVERLAY_REMOVED")
         }
     }
-    override fun onInterrupt() { if (::store.isInitialized) store.stop("SERVICE_INTERRUPTED") }
+    override fun onInterrupt() {
+        // This callback interrupts feedback; it does not revoke the system permission.
+        clearOverlay("系统打断了当前画面，等待下一次应用识别")
+        foreground = null; lostWindowPackage = null; lostWindowAt = 0; ForegroundProbe.resetCurrent()
+        if (::store.isInitialized) store.log("SERVICE_FEEDBACK_INTERRUPTED")
+    }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         if (::store.isInitialized) store.stop("SERVICE_UNBOUND")
         shutdown(); return super.onUnbind(intent)
     }
-    private fun shutdown() { handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastExternalPackage = "服务已断开" }
+    private fun shutdown() { pulse?.stop(); pulse = null; IntegrationHooks.maintainExecution(this, false); EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastOrdinaryPackage = null; lostWindowPackage = null; lostWindowAt = 0; partialSystemUi = false; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
     override fun onDestroy() { shutdown(); super.onDestroy() }
 }

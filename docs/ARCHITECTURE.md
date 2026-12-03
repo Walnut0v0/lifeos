@@ -44,3 +44,36 @@ FocusHome及无障碍计时覆盖层均提供白名单启动、普通退出10秒
 
 ## v0.4.0在线计划初版
 ScheduleEngine/Codec为纯绝对时间规则与完整快照校验；PlanStore AtomicFile持久化，SyncAdapter隔离HTTPS源。PlanRuntime在主线程重新判定当前任务，AlarmManager下一边界；手动会话仍单调时钟，计划会话显式planned且最长24小时，不因重启延长。锁屏不拉起Activity。WorkManager负责非精确同步与统计，缓存执行不等待网络。UsageTimeline纯逻辑重排去重/切分/未知状态，UsageCollector仅UsageStats必要事件与私有文件。IntegrationHooks由flavor提供，lab不引用网络或WorkManager。桥接服务仅单用户参考实现，稳定HTTPS与ChatGPT授权发布端尚待配置。
+
+## v0.4.2重连与暂停原因
+绝对计划的执行就绪状态和用户暂停决定分开。PLAN_PERMISSION_LOST、WHITELIST_PERMISSION_LOST、SERVICE_UNBOUND只停止当前管控并放行，不将整段任务记录成用户解除；已有自动执行许可且服务/使用访问真实恢复后，按原绝对起止重新执行，不延长截止时间。用户确认结束、应急结束、USER_STOP和执行故障继续抑制本段自动重启。PlanStopPolicy为两变体共享纯逻辑并有回归测试。
+
+## v0.4.6 暂停预算与退出配额
+FocusBudgetPolicy/PauseState为纯逻辑；FocusBudget在独立私有SharedPreferences保存当前任务键、已用/预留暂停、单调钟起点/启动编号、自然月计数及退出回执，不保存理由正文。预留额度让截止时间一次更新，提前继续结算实际耗时，避免每个tick重建会话；重启结束临时暂停并计入预留额度。
+EffectiveSchedule从不可变云端快照派生本地时段，顺延焦点任务并封顶下一任务起点、有效期和24小时上限；原始计划版本与云端时段不回写。PlanRuntime、今日时间轴、GPT申请上下文与同步状态采用有效时段。手动会话保持elapsedRealtime并记录有限pauseExtension。
+FocusExitDialog统一暂停、GPT及理由结束，所有生产专注直接退出按钮移除；锁屏精简页先交系统解锁。按会话随机token防止对话框跨任务误扣，配额先同步提交幂等回执再停止；按有效时段抑制理由结束后的本段重启。旧Lab调试短测仍可停止。断开同步清凭证与上传，不清有效缓存/自动执行许可。
+
+## v0.4.7 到点展示与桌面小组件
+FocusArrival在每次有效计划协调后尝试一次主页到达请求；持久化attempted/visible键避免无限抢回前台，Main专注页面在RESUMED且未锁屏时确认visible。服务仅在当前Usage与无障碍已知普通应用/桌面一致时请求，系统安全与未知窗口延后；锁屏不消耗尝试。网络同步、逻辑生效、覆盖层和页面展示分别记状态。
+FocusWidgetProvider使用原生RemoteViews与128px圆环，只展示通用时段/进度及下段时间。边界和暂停更新；已有识别服务顺便每分钟刷新，不新建保活服务或精确轮询。公开系统桌面pin流程由用户确认，支持移除，无新依赖/权限。
+临时专注的GPT变更入口绑定本次随机token和请求时计划版本；只有新有效版本且当前为自由/无专注时才交接停止。单纯打开/返回、旧版本、其他会话或无效计划不能结束临时专注。
+
+## v0.4.8 执行连续性
+ExecutionContinuityPolicy在事件入口以uptime拒绝积压/逆序窗口；旧事件不提供现在的前台依据。FocusExecution只复用既有无障碍服务做已授权的有限专注foreground工作，按flavor隔离specialUse。RuntimeJournal与原100条窗口ring独立，异步批量保存固定关键状态；ExecutionPulse用uptime检测清醒调度间断并将本进程主线程栈就地归为固定类别，不保存原栈。FOREGROUND_SERVICE_SPECIAL_USE并不绕过后台启动限制或系统强停，失败受预算限制。BOOT_COUNT缓存仅进程内。
+
+## v0.4.10 设置入口的页面级判定
+SettingsEntryCatalog解析公开Settings Intent的根组件、alias与控制组件，SettingsEntryPolicy以控制优先判断。在ForegroundContinuity只携带已验证设置包的Activity类名；切换、暂停、监测间断或撤权丢弃。AS使用此精确首页判定作为单独例外，不把设置整包加入managed。根组件与控制组件冲突或不识别时放行，保护系统最终控制；周期检查在页面改变时及时撤层。
+
+## v0.4.11 预装应用逐项许可
+AppRules.managedSystemApps默认空，写入前要求系统且可启动、非关键角色并校验全部所选项目，保存明确单应用关闭例外。AppCatalog默认保护系统应用，只有正式白名单扫描/执行显式manageSelectedSystem=true时才使用许可；Lab独立路径默认不受影响。PlanRuntime.prepare及手动正式专注刷新managed快照，普通策略继续以关键保护和单应用例外优先。配置拒绝不停止会话。
+
+
+## v0.4.12 过时窗口后的有限重确认
+晚到且早于已有新鲜窗口的事件不擦除更新证据；其它过时窗口仍放行。内存仅保存非关键受限目标提示，与同目标更晚的新鲜ACTIVITY_RESUMED交叉确认；未知/系统新鲜窗口优先并清除提示，旧候选或交互不能恢复。独立观察线程固定间断码/心跳年龄不含包名或栈内容、不上传，保留原2048条/48小时限制。此修正不代表解决进程暂停，见tests/CALL_UNLOCK_VERIFICATION.md。
+
+
+v0.4.13：覆盖层编号可能在addView返回后才分配，事件匹配前仅从自身已附着View刷新编号；不读取其它窗口/节点，不持久化编号。真实Home和系统事件继续优先放行；该候选仍需完整电话/解锁真机验证。
+
+
+## v0.4.14 有限系统托管检查
+online有效白名单会话内使用已有精确闹钟权限的ELAPSED_REALTIME一次性显式私有广播，约30秒/实际剩余时间，非唤醒、过期/撤权/停止取消、原token和抑制有效，不绕过强停。无新权限/内容采集/上传，Lab无此组件。普通设置首页确证后请求HOME，控制/未知页不退出；同步排队离开主线程。后台回调不等于厂商永不暂停，见EXECUTION_GUARD_VERIFICATION报告。

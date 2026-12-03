@@ -1,5 +1,9 @@
 package io.lifeos.focuslab
 
+import io.lifeos.focuslab.ui.theme.LifeOsTheme
+import io.lifeos.focuslab.ui.screens.home.FocusHome
+import io.lifeos.focuslab.ui.components.LockedFocus
+
 import android.Manifest
 import android.app.*
 import android.content.Intent
@@ -27,10 +31,41 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : ComponentActivity() {
-    companion object { var experimentsRef = java.lang.ref.WeakReference<CapabilityExperiments>(null) }
+    companion object { var presentationRef = java.lang.ref.WeakReference<MainActivity>(null); var experimentsRef = java.lang.ref.WeakReference<CapabilityExperiments>(null) }
     private lateinit var store: LabStore
     private lateinit var experiments: CapabilityExperiments
+    private var focusPresentation: Boolean? = null
+    private var ownFocusTask: ActivityManager.AppTask? = null
+    @Suppress("DEPRECATION")
+    private fun applyFocusPresentation(active: Boolean) {
+        if (focusPresentation == active) return
+        focusPresentation = active
+        try {
+            if (ownFocusTask == null) ownFocusTask = getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
+                if (Build.VERSION.SDK_INT >= 29) it.taskInfo.taskId == taskId else it.taskInfo.id == taskId
+            }
+            ownFocusTask?.setExcludeFromRecents(active)
+        } catch (_: Exception) { store.log("RECENTS_PRESENTATION_UNAVAILABLE") }
+        try {
+            if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(active)
+            else if (active) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        } catch (_: Exception) { store.log("LOCKED_PRESENTATION_UNAVAILABLE") }
+    }
+    fun presentationSnapshot(): String = org.json.JSONObject()
+        .put("recents_excluded", runCatching { ownFocusTask?.taskInfo?.baseIntent?.flags?.and(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)?.let { it != 0 } }.getOrNull() ?: org.json.JSONObject.NULL)
+        .put("lock_presentation_requested", focusPresentation == true)
+        .put("system_keyguard_locked", getSystemService(KeyguardManager::class.java).isKeyguardLocked).toString()
     private var exportText = ""
+    private var exitRequest by mutableIntStateOf(0)
+    private var launcherRequest by mutableIntStateOf(0)
+    private fun consumeLauncherIntent(value: Intent?) {
+        if (value?.getBooleanExtra("request_exit", false) == true) { value.removeExtra("request_exit"); exitRequest++ }
+        if (value?.getBooleanExtra("open_allowed_apps", false) == true) {
+            value.removeExtra("open_allowed_apps"); launcherRequest++
+        }
+    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); consumeLauncherIntent(intent) }
     private val saveReport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) try { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(exportText) } }
         catch (_: Exception) { store.log("EXPORT_FAILED") }
@@ -38,9 +73,11 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); store = LabStore(this)
+        presentationRef = java.lang.ref.WeakReference(this)
+        consumeLauncherIntent(intent)
         experiments = CapabilityExperiments(this)
         experimentsRef = java.lang.ref.WeakReference(experiments)
-        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF245844), background = androidx.compose.ui.graphics.Color(0xFFF5F7F2), surface = androidx.compose.ui.graphics.Color(0xFFF5F7F2))) { Surface { AppRoot() } } }
+        setContent { LifeOsTheme { Surface { AppRoot() } } }
     }
     override fun onPause() { if (::experiments.isInitialized) experiments.removeOverlay(); super.onPause() }
     override fun onDestroy() {
@@ -62,7 +99,14 @@ class MainActivity : ComponentActivity() {
         var pulse by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) { while (true) { delay(250); pulse++ } }
         val active = remember(pulse) { store.phase() == Phase.ACTIVE && store.isWhitelistSession }
-        if (!lab || active) FocusHome(this, store, active, pulse) { lab = true }
+        val session = remember(pulse) { store.session() }
+        val locked = remember(pulse) { getSystemService(KeyguardManager::class.java).isKeyguardLocked }
+        SideEffect {
+            applyFocusPresentation(active)
+            if (active && !locked && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) IntegrationHooks.focusVisible(this)
+        }
+        if (active && locked && session != null) LockedFocus(this, store, session, store.focusRemainingMillis())
+        else if (!lab || active) FocusHome(this, store, active, pulse, launcherRequest, exitRequest) { lab = true }
         else Column(Modifier.fillMaxSize()) {
             TextButton(onClick = { lab = false }) { Text("返回专注主页") }
             Box(Modifier.weight(1f)) { LabScreen() }
@@ -128,7 +172,11 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val w = wait.toLongOrNull() ?: 0
                                 require(manual || absolute != null || w in 1..1440) { "等待需为 1–1440 分钟" }
-                                val at = if (manual) System.currentTimeMillis() else absolute ?: (System.currentTimeMillis() + w * 60_000)
+                                val at = if (manual) {
+                                    System.currentTimeMillis()
+                                } else {
+                                    absolute ?: (System.currentTimeMillis() + w * 60_000)
+                                }
                                 require(at >= System.currentTimeMillis() - 1000 && at < System.currentTimeMillis() + 86_400_000) { "开始时间需在未来 24 小时内" }
                                 store.start(at, d * 60_000, manual)
                                 if (usageAssist && manual) ForegroundProbe.enableForTest(60)
