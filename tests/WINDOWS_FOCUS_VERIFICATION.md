@@ -1,0 +1,55 @@
+# P0-WIN 验证记录（2026-12-07）
+
+基线afb1193，独立`codex/windows-focus-agent`、`work/windows-focus-agent`工作区。保留root/ui-redesign及sleep-supervision工作区与Android全部未完成任务，不合并main。
+
+交付便携候选包`lifeos-windows-agent-v0.1.0.zip`（本机outputs，不提交二进制），SHA256 `ccf415ae2dde1ecae10464e6b4c3b107ccd0ccb5d8d24fcea991f77bd0487484`；双击doctor.cmd和preview-demo.cmd仅诊断/模拟，不锁定。不是已安装自启的正式服务。
+
+## 环境及依据
+
+本机Python 3.10.9，选择标准库实现以避免新增依赖与管理员安装；依赖声明在windows-agent/requirements.txt。Cold Turkey安装文件版本4.9.0.0，用户确认Free；官方新闻页标示4.9(2)，不把文件版本号推定为某一更新子版本。没有购买Pro、开通试用、安装或重分发CT。官网CLI、定价、条款及Google OAuth/Sheets资料链接见windows-agent/README.md。
+
+既有bridge具有phone/planner写入能力，不直接复用作Windows最小权限只读源。Windows使用独立Desktop OAuth和DPAPI；当前未配置真实桌面client、未借用Android凭证。Google作用域spreadsheets.readonly可读账号全部有权Sheets，不是单文件；代码固定只GET指定文件两格，需要用户明确接受该范围。
+
+## P0-A：实际Windows短测
+
+用户先确认Free；随后由用户自行建立/核对LifeOS专用组，选定两个非必要域名，无Breaks、Continuous。具体真实域名/本机路径/时间日志保存在被忽略的私有work，不入公开报告。用户确认Chrome/Edge官方扩展、全站权限及隐身权限，并正常从托盘Exit。没有computer-use、读屏、浏览正文、历史、标题、路径参数或CT私有数据库读取。
+
+|项目|类型|实际结论|
+|---|---|---|
+|本机exe及版本|本地元数据|PASS，4.9.0.0|
+|Free与组、双浏览器权限|用户人工确认|已确认，非API自动检测|
+|界面/托盘原在运行→用户正常Exit|本地进程元数据+用户|已确认，短测后界面进程仍未运行|
+|`-start LifeOS -lock 1`|真实CLI|返回0，仅command返回，不单独证明锁定|
+|第20秒`-stop LifeOS`|真实CLI|返回0；锁内是否确实拒绝解除未取得独立确认，UNKNOWN|
+|第70秒`-stop LifeOS`|真实CLI|返回0；用户确认当前已恢复访问|
+|至少一个窗口看到CT拦截页→恢复|用户观察|PASS，用户明确确认；窗口类型未指定|
+|Chrome普通、隐身逐项|真实浏览器|NOT RUN/未逐项确认，不以历史CT经验替代|
+|Edge普通、InPrivate逐项|真实浏览器|NOT RUN/未逐项确认|
+|必要学习网站及已打开页面|真实浏览器|未获得单独确认|
+|GUI打开/托盘运行时实际拦截命令|真实CLI|NOT RUN，按官方要求避开，适配器拒绝派发的逻辑用mock验证|
+|重复start|真实CLI|NOT RUN，避免重设timer延长实际锁；mock验证不重复|
+|timer精确截止/锁内stop拒绝/释放误差|真实观察|未量化；没有公开查询API，不逆向，不伪造|
+
+只发生一次用户明确同意的1分钟短测，没有续锁、杀进程或修改其它组。用户后续表示此前用过CT、应该都行，记为经验信息，未因此触发第二次锁定或把双浏览器各窗口记PASS。A为PARTIAL，正式锁定许可保持关闭。
+
+## P0-B：调度器候选
+
+本机`python -m unittest discover -s tests -v`：22项全部通过（unit/mock及下述受限本机API测试），不是22项真实网页拦截。覆盖绝对起止/到期、free/空档/未知、跨午夜、版本乱序/冲突/取消、假期截断和通宵不取消显式任务、30分钟分片、重复轮询不续锁、取整与尾段、迟到/睡眠跨过边界、持久意图重启、时钟漂移、CLI失败、磁盘失败不派发、native成功仍unknown。
+
+原子缓存、Windows单实例mutex、DPAPI假凭证加解密在本机运行通过；没有读取用户真实凭证。模拟时钟及适配器不调用CT。doctor在本机正确识别安装及文件版本，不能自动确认Free/组/扩展。两个dry-run分别在虚构09:05返回focus、10:05返回free，observed均unknown。正式run默认拒绝启用，未创建当前用户登录/恢复任务。
+
+调度候选采用每秒当前时间重算、原生单次最多30分钟、向下取整且预留10秒派发余量，剩余不足70秒标记尾段缺口。不发布过期/撤权后的新锁；已经发出的native timer无法保证立即解除。时钟漂移/重启时钟不一致进入hold，不自动猜测或续锁。真实Windows挂起恢复、重启、长段续锁竞态、长期后台与自启动均NOT RUN。GitHub Windows CI已提供，远端结果待运行，不能当作已通过。
+
+## P0-C：Google只读源候选
+
+mock验证GET batchGet仅Schedule!A2与Focus Modes!A2，未调用写端点；桌面OAuth PKCE/state/loopback流程通过本机回环模拟、DPAPI加密refresh假token通过。请求及回调均用假数据，不连接Google或真实表。刷新失败仅保留未过期缓存，解析/版本冲突拒绝新快照。异常消息不打印服务器响应、表ID、标题或token。
+
+真实Desktop OAuth注册/授权、独立测试表读回、用户同意后的真实表只读接入、真实任务预览与正式调度均NOT RUN。缺独立桌面client和本人授权，不能用Android的OAuth替代。此为实现候选而非已连通Google，更未开启正式执行；不改A2/表头/自动化/模式/统计/手机状态表。
+
+## 保留问题及下一步
+
+1. 先补齐双浏览器四种窗口、必要网站与锁内stop实测，再决定是否正式启用。未验证时配置两个开关均false。
+2. 由用户建立独立Desktop OAuth，接受实际只读范围后，先测试表再真实表。若要求文件级授权，需要后续Picker流程，不能宣称输入ID即授权。
+3. CT没有公开状态查询，observed保持unknown，last_verified_at为空；没有自动验证“健康拦截”。尾段缺口和不可即时撤销的旧锁是明确限制。
+4. 当前保守clock_hold需人工核对后恢复；无自启安装器，不暗中注册任务。正式启用之前还需完成上述自然场景实测。插件fallback不部署；现有短测尚不能认定Free CLI失败，暂不推进P2。
+5. Android旧P0、睡眠/晨间、离线补充计划验收全部保留，未在本轮测试或宣告修复。

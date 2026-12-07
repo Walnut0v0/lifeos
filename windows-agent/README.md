@@ -1,0 +1,62 @@
+# Windows 专注代理（P0-WIN 候选）
+
+Python 3.10+，仅标准库，无第三方运行依赖。使用本机合法Cold Turkey；不下载或分发厂商程序，不购买/启动Pro试用。实际短测和已知缺口见[验证报告](../tests/WINDOWS_FOCUS_VERIFICATION.md)。这是默认不启用的候选，尚未做真实Google表联调或全天后台验收。
+
+解压便携包后可双击`doctor.cmd`查看本机诊断，或`preview-demo.cmd`查看虚构专注/休息结果；这两个入口均不会锁定。正式运行须按下方步骤准备独立授权并完成验收。
+
+## 先查看和模拟
+
+在本目录打开终端：
+
+```powershell
+python -m lifeos_win doctor
+python -m unittest discover -s tests -v
+python -m lifeos_win dry-run --home examples --plan examples/plan.json --at 2026-12-07T09:05:00+08:00
+python -m lifeos_win dry-run --home examples --plan examples/plan.json --at 2026-12-07T10:05:00+08:00
+```
+
+doctor只读取指定程序存在性及文件版本；Free/Pro、组内容、扩展及托盘状态需人工核对，不能伪装自动检测。模拟计划全部虚构，不写真实表、不调用Cold Turkey。`--at`只用于模拟，不改系统时钟。时区限制为现有协议使用的UTC+8区域，不擅自解释其它时区。
+
+## 实际准备与短测
+
+1. 用户在CT的Blocks新建独立`LifeOS`组，Continuous、无Breaks、只加自己确认的非必要域名，不改其它组。保持组关闭；不加`*.*`、系统应用或管理工具。
+2. Chrome/Edge官方扩展均需启用、On all sites、Incognito/InPrivate权限；缺扩展可能误关整个浏览器。正常学习网站要同时验证。此前要求不使用computer-use，界面步骤由用户本人完成。
+3. 用户正常关闭CT窗口，再从托盘Exit。适配器发现界面/托盘进程时拒绝派发，不强杀任何CT进程。系统服务继续由厂商管理。
+4. 仅经同意做1分钟锁定。官方命令为`"C:\Program Files\Cold Turkey\Cold Turkey Blocker.exe" -start "LifeOS" -lock 1`。锁内`-stop "LifeOS"`应无法解除，但退出码无法验证这个行为。到期后显式stop并观察恢复；不重复start测试，以免重设timer导致续锁。
+
+本次短测已经结束并发出清理命令，不需要用户再执行上述命令。Windows文件版本4.9.0.0；Free由用户确认。至少一个窗口拦截→恢复已由用户确认，其余窗口及锁内stop没有逐项确认。因此正式执行仍关闭。
+
+## 接入Google（独立Windows授权）
+
+默认私有目录为`%LOCALAPPDATA%\LifeOSWindows`；可用`--home`指定其它用户私有目录。不要把配置、缓存、日志、token放进Git。
+
+1. 把`config.example.json`复制到私有目录并命名`config.json`；填写用户指定表ID，逐项审阅`mapping`。映射是模式→LifeOS网页组，不能用Android应用白名单代替。两个执行开关先保持false。
+2. 在用户自己的Google项目中创建**独立Desktop app OAuth client**，启用Sheets API，将下载的客户端文件存为私有目录的`desktop-client.json`。不需要复用Android client、手机token、服务账号或付费试用。客户端文件含配置，不能进仓库。
+3. `python -m lifeos_win login`会先解释并要求输入READONLY，再打开系统浏览器，由用户本人授权。请求的`spreadsheets.readonly`可读取该账号有权访问的所有Sheets，**不是单文件权限**；程序仅GET指定表的Schedule A2及Focus Modes A2。如果不接受该范围，先停止，后续另做Picker/文件级授权；输入ID本身不会授予drive.file文件权限。
+4. OAuth采用loopback回调、state、PKCE；刷新凭证使用当前Windows用户DPAPI加密。不存在Android凭证复用；无需电脑代理读取浏览内容。授权错误仅报固定状态，不打印响应或token。
+5. 先用独立测试表执行`python -m lifeos_win sync`及`python -m lifeos_win dry-run`。sync只有GET，绝不写A2、表头、模式、统计或手机Sync State。真实私有表需用户确认后再配置读取；本轮未执行实际OAuth授权或读取真实表。
+
+现有bridge只有phone/planner两个具有额外读写能力的角色，不能当作最小权限Windows只读凭证直接复用。本轮实现独立Sheets只读源，不改bridge或真实自动化。
+
+## 正式执行、停止和卸载
+
+仅在短测完整验收、真实计划预览及用户同意后，才由用户把私有配置中的`short_test_passed`、`execution_approved`设为true，并运行：
+
+```powershell
+python -m lifeos_win run --execute
+```
+
+这不是本轮已启用的步骤。CLI无状态查询，程序始终把native成功记作`command_accepted`，observed仍unknown；不能把它等同于拦截生效。终端显示状态变化，私有state保存最近128条固定命令事件，不含域名、标题或浏览记录。没有后台隐藏服务、浏览抓取、遥测或自启任务。
+
+- 最大原生锁片段30分钟，剩余时间向下取整并预留10秒命令调度余量；尾段不足70秒不新锁，明确标记保护缺口。先存命令意图再派发；锁未到期绝不轮询续锁。超时不杀厂商程序，可能已生效的命令保守等待其截止时间。
+- 更高版本取消/缩短/假期立即更新desired，不再续锁；旧timer不能缩短，显示lock_until_estimated，不能承诺即时放行。只stop LifeOS组，不绕过保护。
+- 单实例、原子缓存、串行命令和指数退避。重启恢复不重发pending start；检测时钟漂移或重启后不一致时进入clock_hold，停止派发，人工核对原生timer到期后再处理私有状态。睡眠/解锁由每秒重算当前时间补判定，不回放历史；实际Windows挂起/恢复未验收。
+- Ctrl+C停止代理，不再续锁。若native timer仍在，等待原定到期并使用官方界面正常停用组；退出代理不等于解除原生锁。
+- 没有安装自启任务，所以无需撤销任务计划。要卸载代理，先停止、确认原生timer已结束、正常停用LifeOS组，删除代理目录和用户私有目录即可；Google账号可撤销该Desktop授权。不要自动卸载CT或删除其它组。
+
+## 参考依据
+
+- [Cold Turkey CLI与托盘要求](https://getcoldturkey.com/support/user-guide/#command-line-parameters)
+- [Free/Pro功能](https://getcoldturkey.com/pricing/)、[版本更新](https://getcoldturkey.com/news/)、[使用条款](https://getcoldturkey.com/terms/)
+- [Google Desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Sheets batchGet及作用域](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchGet)

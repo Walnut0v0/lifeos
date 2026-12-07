@@ -1,5 +1,8 @@
 # 项目交接
 
+## 2026-12-07 — Windows P0-WIN独立候选
+从用户指定afb1193建立work/windows-focus-agent及codex/windows-focus-agent，保留Android全部工作区与未提交修改。Python3.10标准库实现doctor、绝对时间状态机、原子缓存、单实例、超时适配器、DPAPI桌面OAuth及Sheets固定两格只读源，22项unit/mock/受限WindowsAPI测试通过，模拟focus/free均正确。真实Free版4.9.0.0的用户同意1分钟LifeOS组短测已结束并stop；用户确认至少一窗口拦截后恢复，但未指定窗口、未逐项核对Chrome/Edge普通/隐身或锁内stop，不能视全项通过。无续锁、无强杀、无CT配置数据库读取或computer-use。正式运行和自启未开启，真实OAuth/测试表/真实表未接通，源码与实测缺口见tests/WINDOWS_FOCUS_VERIFICATION.md及windows-agent/README.md。没有修改真实日程、手机、统计或其它CT组，不合并main。
+
 ## 2026-12-03 — 离线补充计划
 用户确认A并要求实现：本机补充今天/明天的专注，仅在有效云端free/未安排时段添加，LifeOS只读；本地段可在非专注时修改、缩短、删除，暂停/开始边界提交也拒绝。LocalFocusPolicy/Store与LocalPlanActivity接入现有绝对调度，无需联网或云端自动执行开关；新云端focus优先，裁掉本地冲突，原快照与revision不改。新增8项纯模型测试，两flavor各105项、完整构建/Lint0错误/最终权限与签名审计通过。49号包已生成，手机连接正常，鉴于此前48号安装取消，正在等待用户确认准备好再触发49号；见tests/LOCAL_FOCUS_PLAN.md，易读操作见docs/LOCAL_FOCUS_GUIDE.md。未改真实计划或打开新权限、上传开关，原连续性候选未动，旧P0仍OPEN。
 
