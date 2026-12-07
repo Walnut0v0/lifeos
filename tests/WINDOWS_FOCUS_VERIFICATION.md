@@ -38,7 +38,9 @@
 
 原子缓存、Windows单实例mutex、DPAPI假凭证加解密在本机运行通过；没有读取用户真实凭证。模拟时钟及适配器不调用CT。doctor在本机正确识别安装及文件版本，不能自动确认Free/组/扩展。两个dry-run分别在虚构09:05返回focus、10:05返回free，observed均unknown。正式run默认拒绝启用，未创建当前用户登录/恢复任务。
 
-调度候选采用每秒当前时间重算、原生单次最多30分钟、向下取整且预留10秒派发余量，剩余不足70秒标记尾段缺口。不发布过期/撤权后的新锁；已经发出的native timer无法保证立即解除。时钟漂移/重启时钟不一致进入hold，不自动猜测或续锁。真实Windows挂起恢复、重启、长段续锁竞态、长期后台与自启动均NOT RUN。GitHub Windows CI已提供，远端结果待运行，不能当作已通过。
+调度候选采用每秒当前时间重算、原生单次最多30分钟、向下取整且预留10秒派发余量，剩余不足70秒标记尾段缺口。不发布过期/撤权后的新锁；已经发出的native timer无法保证立即解除。时钟漂移/重启时钟不一致进入hold，不自动猜测或续锁。真实Windows挂起恢复、重启、长段续锁竞态、长期后台与自启动均NOT RUN。
+
+源码d697517的[GitHub Windows CI](https://github.com/Walnut0v0/lifeos/actions/runs/47839342275)已核对unit job及测试/模拟步骤全部success；这是远端模拟与Windows API测试通过，不代表真实浏览器或Google联调通过。
 
 ## P0-C：Google只读源候选
 

@@ -1,6 +1,8 @@
 # 项目交接
 
 ## 2026-12-07 — Windows P0-WIN独立候选
+
+追加验证：源码d697517的GitHub Windows Actions 47839342275，unit job（22项测试及dry-run）成功。真实浏览器/桌面Google授权/后台自然场景缺口仍按报告保留，不能由CI替代。
 从用户指定afb1193建立work/windows-focus-agent及codex/windows-focus-agent，保留Android全部工作区与未提交修改。Python3.10标准库实现doctor、绝对时间状态机、原子缓存、单实例、超时适配器、DPAPI桌面OAuth及Sheets固定两格只读源，22项unit/mock/受限WindowsAPI测试通过，模拟focus/free均正确。真实Free版4.9.0.0的用户同意1分钟LifeOS组短测已结束并stop；用户确认至少一窗口拦截后恢复，但未指定窗口、未逐项核对Chrome/Edge普通/隐身或锁内stop，不能视全项通过。无续锁、无强杀、无CT配置数据库读取或computer-use。正式运行和自启未开启，真实OAuth/测试表/真实表未接通，源码与实测缺口见tests/WINDOWS_FOCUS_VERIFICATION.md及windows-agent/README.md。没有修改真实日程、手机、统计或其它CT组，不合并main。
 
 ## 2026-12-03 — 离线补充计划
