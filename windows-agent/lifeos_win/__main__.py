@@ -7,6 +7,7 @@ import sys
 from .core import accept, validate, decision, Engine, instant
 from .platform import atomic, read, doctor, ColdTurkeyAdapter, SingleInstance
 from .google import OAuth, SheetsSource, configure_proxy
+from .startup import boot_signature, recover_boot
 
 
 def execution_enabled(cfg, requested):
@@ -64,6 +65,12 @@ def main():
             raise ValueError('MAPPING_REQUIRES_REVIEW')
         native = ColdTurkeyAdapter(exe)
         state = read(home/'state.json', {})
+        signature=boot_signature()
+        previous=read(home/'boot.json',{}).get('signature')
+        state=recover_boot(state,previous,signature,time.time(),time.monotonic())
+        if signature is not None:
+            atomic(home/'state.json',state)
+            atomic(home/'boot.json',{'signature':signature})
         engine = Engine(state, lambda s: atomic(home/'state.json', s), native, cfg['mapping'], known)
         poll, failures, displayed = 0, 0, None
         try:

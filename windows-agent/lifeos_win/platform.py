@@ -83,11 +83,14 @@ def ui_running():
 
 
 class SingleInstance:
+    def __init__(self, name='Local\\LifeOSWindowsFocusAgent'):
+        self.name = name
+
     def __enter__(self):
         kernel = ctypes.windll.kernel32
         kernel.CreateMutexW.restype = ctypes.c_void_p
         kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
-        self.handle = kernel.CreateMutexW(None, False, 'Local\\LifeOSWindowsFocusAgent')
+        self.handle = kernel.CreateMutexW(None, False, self.name)
         if not self.handle or kernel.GetLastError() == 183:
             if self.handle:
                 kernel.CloseHandle(ctypes.c_void_p(self.handle))

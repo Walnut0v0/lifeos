@@ -56,7 +56,23 @@ python -m lifeos_win run --execute
 - 更高版本取消/缩短/假期立即更新desired，不再续锁；旧timer不能缩短，显示lock_until_estimated，不能承诺即时放行。只stop LifeOS组，不绕过保护。
 - 单实例、原子缓存、串行命令和指数退避。重启恢复不重发pending start；检测时钟漂移或重启后不一致时进入clock_hold，停止派发，人工核对原生timer到期后再处理私有状态。睡眠/解锁由每秒重算当前时间补判定，不回放历史；实际Windows挂起/恢复未验收。
 - Ctrl+C停止代理，不再续锁。若native timer仍在，等待原定到期并使用官方界面正常停用组；退出代理不等于解除原生锁。
-- 没有安装自启任务，所以无需撤销任务计划。要卸载代理，先停止、确认原生timer已结束、正常停用LifeOS组，删除代理目录和用户私有目录即可；Google账号可撤销该Desktop授权。不要自动卸载CT或删除其它组。
+- 没有创建Task Scheduler任务。若已启用下述登录启动，先移除本程序启动入口；然后停止代理、确认原生timer已结束、正常停用LifeOS组，删除代理目录和用户私有目录即可；Google账号可撤销该Desktop授权。不要自动卸载CT或删除其它组。
+
+## 已授权的登录自启动（2026-12-08）
+
+用户随后明确要求设置自启，已在Windows当前用户Startup文件夹安装`LifeOS Windows Focus.cmd`。不需要管理员，不创建系统服务或Task Scheduler任务，不修改CT或浏览器设置。登录后使用现有Python和此工作区运行程序，当前路径不要移动；控制台可最小化。仅对当前账号生效，Windows登录启动机制及用户主动禁用可能影响执行，不承诺强停后自动复活。
+
+在本目录可运行：
+
+```powershell
+python -m lifeos_win.startup status
+python -m lifeos_win.startup install
+python -m lifeos_win.startup remove
+```
+
+install需要现有执行许可，且不会覆盖同名但内容不同的启动项；remove只删除与本程序匹配的自身条目，不停用正在运行的代理或原生锁。也可Win+R输入`shell:startup`，删除本程序启动文件来撤销自启。不要删除其它程序的条目。
+
+登录前后会读取单条Windows内核启动事件的记录编号/创建时间作为boot标识，私有boot.json保存该标识，不读取应用日志或私人内容。只有确认系统确实重启时才重建单调计时基准，保留未到期的原生租约并等待，不重发start；同一次启动中的时钟变化继续hold。启动事件不可用时保守保留原保护，不伪造重启检测。当前机器内核元数据可读，单元模拟覆盖重启/旧锁/时钟异常；没有为验证而重启用户电脑。
 
 ## 参考依据
 

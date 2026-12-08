@@ -1,5 +1,8 @@
 # 项目交接
 
+## 2026-12-08 — 已授权并安装登录自启动
+用户确认关闭CT界面自启动并要求LifeOS自启。已在当前用户Startup文件夹创建自身cmd入口，引用现有Python及当前windows-agent工作区；未创建TaskScheduler任务、服务或修改CT设置。确切启动入口演练返回已运行，单实例防重复，原代理保持当前会话和原native租约，没有重复锁。Kernel-General单条启动事件metadata基线可用，新增确认系统重启后重建单调基准、保留旧租约等待而非重新start；同一boot时钟异常仍hold。29项本机测试通过；真正登录/重启自然场景NOT RUN，等待下次正常登录确认，不为测试主动重启电脑。移除可用python -m lifeos_win.startup remove或删除shell:startup中本程序条目；当前工作区不要移动，详见README。
+
 ## 2026-12-08 — 当前会话持续运行已启用
 用户确认CT正常Exit并授权新的1分钟合成调度短测；Engine只发一次start，随后到期stop/free，无云端写入。用户进一步明确要求开启，现已启动可见控制台中的持续代理，单实例mutex已占用，真实当前focus发出start且返回command_accepted；不把此当成独立浏览器验证。私有许可execution_approved/short_test_accepted为true，完整矩阵short_test_passed仍false，24项本机测试通过。用户仅询问自启含义，本轮没有安装登录自启任务；CT界面自启动建议人工关闭，后台服务保留。进程关闭/重启后不会自动恢复；旧浏览器/自然长测缺口继续保留。运行中的锁由原生timer管理，后续维护不得盲目重复启动或绕过timer。
 

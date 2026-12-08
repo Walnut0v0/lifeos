@@ -197,9 +197,11 @@ class WindowsAndSourceTests(unittest.TestCase):
         self.assertEqual(b'fake-test-credential',protect(protect(b'fake-test-credential'),True))
 
     def test_single_instance_enforced(self):
-        with SingleInstance():
+        import uuid
+        name='Local\\LifeOSAgentTest-'+uuid.uuid4().hex
+        with SingleInstance(name):
             with self.assertRaises(RuntimeError):
-                with SingleInstance():pass
+                with SingleInstance(name):pass
 
     def test_adapter_uses_only_own_group_and_does_not_kill_timeout(self):
         with tempfile.NamedTemporaryFile() as f:
