@@ -135,6 +135,14 @@ class SchedulerTests(unittest.TestCase):
 
 
 class WindowsAndSourceTests(unittest.TestCase):
+    def test_explicit_execution_acceptance_does_not_claim_full_verification(self):
+        from lifeos_win.__main__ import execution_enabled
+        cfg={'execution_approved':True,'short_test_passed':False,'short_test_accepted':True}
+        self.assertTrue(execution_enabled(cfg,True))
+        self.assertFalse(cfg['short_test_passed'])
+        self.assertFalse(execution_enabled(cfg,False))
+        self.assertFalse(execution_enabled(dict(cfg,execution_approved=False),True))
+        self.assertFalse(execution_enabled(dict(cfg,short_test_accepted=False),True))
     def tearDown(self):
         configure_proxy(None)
 

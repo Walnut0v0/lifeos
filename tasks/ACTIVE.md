@@ -1,5 +1,7 @@
 # 新增独立任务 — P0-WIN Windows 网页专注（2026-12-07）
 
+12-08再追加：当前有效计划未拦反馈确认为代理未启用且CT界面在运行。用户正常退出后，授权新的1分钟合成调度短测，Engine真实start一次、到期stop并进入free。随后用户明确要求开启，已启动当前会话持续调度，mutex和真实command_accepted已确认；完整四窗口矩阵仍未逐项确认，记录short_test_accepted而不伪造short_test_passed，observed保持unknown。24项本机测试通过。没有创建登录自启、修改CT启动设置或云端日程，见验证报告。
+
 12-08追加：用户已提供独立Desktop客户端并在Chrome本人授权，DPAPI保存及刷新成功；Windows正式sync已只读读取原交换表两格，当前缓存过期，预览正确不锁定。修复本机Sheets代理绕过路径，支持私有显式loopback代理、不改系统设置；23项本机测试通过。正式执行/自启仍关闭，真实新日程与四窗口等缺口保留，见验证报告。
 
 本轮进展：独立codex/windows-focus-agent基于afb1193实现windows-agent标准库候选。A：用户确认Free和组/权限，1分钟CLI短测已清理，至少一个窗口拦截→恢复得到用户确认，四种窗口/锁内stop仍未逐项验收；B/C候选22项unit/mock及受限本机API测试通过，doctor和模拟focus/free通过。独立桌面OAuth/DPAPI及固定两格只读源已实现，但实际桌面授权、测试表/真实表与正式执行未启用，无自启、无真实日程修改。详见tests/WINDOWS_FOCUS_VERIFICATION.md。Android原工作区/未完成任务不变，P0不关闭。

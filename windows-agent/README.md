@@ -48,7 +48,9 @@ doctor只读取指定程序存在性及文件版本；Free/Pro、组内容、扩
 python -m lifeos_win run --execute
 ```
 
-这不是本轮已启用的步骤。CLI无状态查询，程序始终把native成功记作`command_accepted`，observed仍unknown；不能把它等同于拦截生效。终端显示状态变化，私有state保存最近128条固定命令事件，不含域名、标题或浏览记录。没有后台隐藏服务、浏览抓取、遥测或自启任务。
+默认配置不启用；本机后续状态见下一段。CLI无状态查询，程序始终把native成功记作`command_accepted`，observed仍unknown；不能把它等同于拦截生效。终端显示状态变化，私有state保存最近128条固定命令事件，不含域名、标题或浏览记录。没有后台隐藏服务、浏览抓取、遥测或自启任务。
+
+2026-12-08用户在真实自动调度短测后明确要求开启，已启用当前会话持续运行。记录`short_test_accepted=true`表示用户接受本次短测并要求执行；完整矩阵未逐项验收时`short_test_passed`仍保持false。运行需要`--execute`及`execution_approved=true`，并要求两个短测标记之一明确为true，不能仅启动程序就绕过许可。登录自启需另行授权，当前未配置。CT的Settings→Preferences→Open on startup仅控制界面/托盘；建议关闭以满足CLI条件，不禁用厂商后台服务。正常打开CT改设置后需关闭窗口并从托盘Exit；原生timer不因界面退出而取消。
 
 - 最大原生锁片段30分钟，剩余时间向下取整并预留10秒命令调度余量；尾段不足70秒不新锁，明确标记保护缺口。先存命令意图再派发；锁未到期绝不轮询续锁。超时不杀厂商程序，可能已生效的命令保守等待其截止时间。
 - 更高版本取消/缩短/假期立即更新desired，不再续锁；旧timer不能缩短，显示lock_until_estimated，不能承诺即时放行。只stop LifeOS组，不绕过保护。

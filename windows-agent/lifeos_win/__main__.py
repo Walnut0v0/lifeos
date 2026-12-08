@@ -9,6 +9,12 @@ from .platform import atomic, read, doctor, ColdTurkeyAdapter, SingleInstance
 from .google import OAuth, SheetsSource, configure_proxy
 
 
+def execution_enabled(cfg, requested):
+    # User acceptance after a real short test is separate from full matrix verification.
+    return (requested and cfg.get('execution_approved') is True and
+            (cfg.get('short_test_passed') is True or cfg.get('short_test_accepted') is True))
+
+
 def main():
     parser = argparse.ArgumentParser(description='LifeOS Windows：默认只诊断/模拟，不自动启用锁定。')
     parser.add_argument('action', choices=['doctor', 'dry-run', 'login', 'sync', 'run'])
@@ -36,7 +42,7 @@ def main():
         OAuth(home/'desktop-client.json', home/'oauth.dpapi.json').login()
         print('已保存到当前Windows用户DPAPI。')
         return
-    if args.action == 'run' and (not args.execute or cfg.get('execution_approved') is not True or cfg.get('short_test_passed') is not True):
+    if args.action == 'run' and not execution_enabled(cfg, args.execute):
         print('正式执行仍关闭：先完成短测、计划预览及用户审核。')
         return
     source = SheetsSource(cfg['spreadsheet_id'], OAuth(home/'desktop-client.json', home/'oauth.dpapi.json'))
@@ -52,7 +58,7 @@ def main():
             atomic(home/'cache.json', {'plan': plan, 'known_modes': sorted(modes)})
             print(json.dumps({'revision': plan['revision'], 'tasks': len(plan['tasks']), 'writes_to_google': False}))
             return
-        if not args.execute or cfg.get('execution_approved') is not True or cfg.get('short_test_passed') is not True:
+        if not execution_enabled(cfg, args.execute):
             raise ValueError('执行未启用：先完成短测与预览，明确审核私有配置。')
         if not cfg.get('mapping') or any(type(v) is not bool for v in cfg['mapping'].values()) or cfg['mapping'].get('free'):
             raise ValueError('MAPPING_REQUIRES_REVIEW')

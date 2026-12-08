@@ -2,6 +2,14 @@
 
 ## 2026-12-08 独立授权与实际只读联调
 
+### 后续未启动反馈与调度短测
+
+用户反馈有效新计划中未开启网页拦截。只读检查证实：新计划有效且desired=focus，但正式执行和短测许可仍false、代理mutex未占用，CT界面进程仍在运行。原因是尚未启用正式代理并存在CLI托盘前置条件，不是本次日程发布/同步失败。实际计划起止、版本等只保留私有诊断。
+
+用户确认正常退出CT托盘并明确授权新的1分钟自动调度验证。使用独立合成快照：3秒后开始75秒focus，随后free，不改云端或实际缓存。真实Engine发送一次start/lock1，第20秒尝试锁内stop，随后在估计租约结束时自动stop，进入尾段缺口再进入free；start_count=1、pending=false，无重复续锁。原正式许可保持关闭。命令返回0不是浏览器验证，用户回复“可以”尚不足以逐项记录四窗口、锁内stop和恢复通过；已请求确认测试结果及是否启用当前会话持续执行，未擅自添加自启任务。
+
+用户随后明确要求“开启”。按最新指示启动当前会话的持续调度，execution_approved=true、short_test_accepted=true；short_test_passed仍false，不把未逐项验证的矩阵写成PASS。增加独立许可语义及回归测试，本机24项测试通过。启动后检查本程序单实例mutex已持有、当前desired=focus、真实start命令command_accepted；observed仍unknown，不能宣称真实网页已独立验证。原生锁片段最大30分钟，仍不修改云端日程。用户询问自启含义，本轮没有安装登录自启任务；当前进程的窗口关闭或重启后不会自动重新运行。
+
 用户提供Desktop客户端并在本人选择的Chrome完成Google只读授权，回调成功，凭证由当前用户DPAPI加密保存到AppData私有目录；未复用Android凭证。下载客户端在所有本机worktree共享的私有exclude中忽略，公开.gitignore另补通用client_secret_*.json规则，真实文件不入Git。
 
 授权刷新成功，原交换表Schedule/Focus Modes两格读取成功；正式CLI sync成功，dry-run正确显示缓存过期、desired=invalid，不派发锁定。真实revision、行数、时间和内容仅保留私有目录，不写本报告。无任何Google写操作或真实日程/上传开关修改，两个正式执行开关仍false，无自启任务。

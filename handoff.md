@@ -1,5 +1,8 @@
 # 项目交接
 
+## 2026-12-08 — 当前会话持续运行已启用
+用户确认CT正常Exit并授权新的1分钟合成调度短测；Engine只发一次start，随后到期stop/free，无云端写入。用户进一步明确要求开启，现已启动可见控制台中的持续代理，单实例mutex已占用，真实当前focus发出start且返回command_accepted；不把此当成独立浏览器验证。私有许可execution_approved/short_test_accepted为true，完整矩阵short_test_passed仍false，24项本机测试通过。用户仅询问自启含义，本轮没有安装登录自启任务；CT界面自启动建议人工关闭，后台服务保留。进程关闭/重启后不会自动恢复；旧浏览器/自然长测缺口继续保留。运行中的锁由原生timer管理，后续维护不得盲目重复启动或绕过timer。
+
 ## 2026-12-08 — Windows桌面授权与只读连接
 用户提供独立Desktop JSON，已复制到AppData私有目录；用户通过Chrome本人完成授权，DPAPI保存、刷新及Google两格GET读取成功，CLI sync也通过。原交换表读取时已过期，dry-run明确invalid，不执行旧计划。网络问题确认为本地Sheets代理绕过；已实现私有显式loopback HTTP代理的HTTPS CONNECT并保留目标Host/TLS，未改系统设置。真实配置/凭证/计划仅私有目录，通用OAuth下载忽略规则入Git；23项本机测试通过。未启用正式锁定/自启，未修改真实日程、Android或云端任何表，旧验收缺口保留。
 
