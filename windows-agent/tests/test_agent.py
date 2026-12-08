@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from lifeos_win.core import validate, accept, decision, Engine
 from lifeos_win.platform import atomic, read, ColdTurkeyAdapter, SingleInstance
-from lifeos_win.google import protect, SheetsSource, parse_values, OAuth, SCOPE
+from lifeos_win.google import protect, SheetsSource, parse_values, OAuth, SCOPE, configure_proxy
 
 NOW = 1800000000
 
@@ -135,6 +135,23 @@ class SchedulerTests(unittest.TestCase):
 
 
 class WindowsAndSourceTests(unittest.TestCase):
+    def tearDown(self):
+        configure_proxy(None)
+
+    def test_explicit_local_proxy_retains_https_and_rejects_remote_or_credential_urls(self):
+        import lifeos_win.google as google
+        configure_proxy('http://127.0.0.1:7890')
+        with patch('lifeos_win.google.build_opener') as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value=b'{}'
+            self.assertEqual({},google.request('https://sheets.googleapis.com/v4/example',token='fake-token'))
+            req=opener.return_value.open.call_args.args[0]
+            self.assertEqual('127.0.0.1:7890',req.host)
+            self.assertEqual('https',req.type)
+            self.assertEqual('sheets.googleapis.com',req.get_header('Host'))
+            self.assertEqual('sheets.googleapis.com',req._tunnel_host)
+        for value in ('http://example.com:80','http://user:secret@127.0.0.1:7890','http://127.0.0.1:7890/path'):
+            with self.assertRaises(ValueError):configure_proxy(value)
+
     def test_desktop_pkce_loopback_and_encrypted_refresh_without_google_network(self):
         import threading
         from urllib.parse import urlparse, parse_qs, urlencode

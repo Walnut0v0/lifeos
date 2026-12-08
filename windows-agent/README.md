@@ -1,6 +1,6 @@
 # Windows 专注代理（P0-WIN 候选）
 
-Python 3.10+，仅标准库，无第三方运行依赖。使用本机合法Cold Turkey；不下载或分发厂商程序，不购买/启动Pro试用。实际短测和已知缺口见[验证报告](../tests/WINDOWS_FOCUS_VERIFICATION.md)。这是默认不启用的候选，尚未做真实Google表联调或全天后台验收。
+Python 3.10+，仅标准库，无第三方运行依赖。使用本机合法Cold Turkey；不下载或分发厂商程序，不购买/启动Pro试用。实际短测和已知缺口见[验证报告](../tests/WINDOWS_FOCUS_VERIFICATION.md)。这是默认不启用的候选；2026-12-08已完成独立Windows授权及原交换表只读联调，读取时计划已过期，正确放行，全天后台验收仍待完成。
 
 解压便携包后可双击`doctor.cmd`查看本机诊断，或`preview-demo.cmd`查看虚构专注/休息结果；这两个入口均不会锁定。正式运行须按下方步骤准备独立授权并完成验收。
 
@@ -34,7 +34,9 @@ doctor只读取指定程序存在性及文件版本；Free/Pro、组内容、扩
 2. 在用户自己的Google项目中创建**独立Desktop app OAuth client**，启用Sheets API，将下载的客户端文件存为私有目录的`desktop-client.json`。不需要复用Android client、手机token、服务账号或付费试用。客户端文件含配置，不能进仓库。
 3. `python -m lifeos_win login`会先解释并要求输入READONLY，再打开系统浏览器，由用户本人授权。请求的`spreadsheets.readonly`可读取该账号有权访问的所有Sheets，**不是单文件权限**；程序仅GET指定表的Schedule A2及Focus Modes A2。如果不接受该范围，先停止，后续另做Picker/文件级授权；输入ID本身不会授予drive.file文件权限。
 4. OAuth采用loopback回调、state、PKCE；刷新凭证使用当前Windows用户DPAPI加密。不存在Android凭证复用；无需电脑代理读取浏览内容。授权错误仅报固定状态，不打印响应或token。
-5. 先用独立测试表执行`python -m lifeos_win sync`及`python -m lifeos_win dry-run`。sync只有GET，绝不写A2、表头、模式、统计或手机Sync State。真实私有表需用户确认后再配置读取；本轮未执行实际OAuth授权或读取真实表。
+5. 先用模拟数据/独立测试表验证，再执行`python -m lifeos_win sync`及`python -m lifeos_win dry-run`。sync只有GET，绝不写A2、表头、模式、统计或手机Sync State。真实私有表需用户确认后再配置读取；用户提供Desktop客户端并本人授权后的实际只读联调结果见下段。
+
+后续联调补充（2026-12-08）：用户已提供独立Desktop客户端并本人授权，已读取原交换表两格；当时缓存计划已过期，正确放行。真实内容仅存用户私有目录，不进入仓库。若本机代理绕过规则导致Sheets直连超时，可在私有config.json增加`"proxy_url":"http://127.0.0.1:端口"`，使用用户已有本地HTTP代理的HTTPS CONNECT；不改全局代理，不接受外部代理或带账号密码URL，不跳过TLS校验。
 
 现有bridge只有phone/planner两个具有额外读写能力的角色，不能当作最小权限Windows只读凭证直接复用。本轮实现独立Sheets只读源，不改bridge或真实自动化。
 

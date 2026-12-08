@@ -1,5 +1,7 @@
 # 新增独立任务 — P0-WIN Windows 网页专注（2026-12-07）
 
+12-08追加：用户已提供独立Desktop客户端并在Chrome本人授权，DPAPI保存及刷新成功；Windows正式sync已只读读取原交换表两格，当前缓存过期，预览正确不锁定。修复本机Sheets代理绕过路径，支持私有显式loopback代理、不改系统设置；23项本机测试通过。正式执行/自启仍关闭，真实新日程与四窗口等缺口保留，见验证报告。
+
 本轮进展：独立codex/windows-focus-agent基于afb1193实现windows-agent标准库候选。A：用户确认Free和组/权限，1分钟CLI短测已清理，至少一个窗口拦截→恢复得到用户确认，四种窗口/锁内stop仍未逐项验收；B/C候选22项unit/mock及受限本机API测试通过，doctor和模拟focus/free通过。独立桌面OAuth/DPAPI及固定两格只读源已实现，但实际桌面授权、测试表/真实表与正式执行未启用，无自启、无真实日程修改。详见tests/WINDOWS_FOCUS_VERIFICATION.md。Android原工作区/未完成任务不变，P0不关闭。
 
 用户授权新增电脑专注联动，立即执行 [WINDOWS_FOCUS.md](WINDOWS_FOCUS.md)。先按官方 CLI 与本机 Free/Pro 兼容性短测、dry-run、状态机，再接既有 Google Focus Exchange；默认不购买、不修改真实日程、不自动启用正式锁。以当前任务提交建立独立 codex/windows-focus-agent 分支，保留手机 P0、睡眠/离线计划验收及未提交工作。Windows 与手机任务独立，既有 P0 不关闭。已有 timer 不可缩短，跨端变更必须区分目标与实际锁状态。

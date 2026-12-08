@@ -1,5 +1,19 @@
 # P0-WIN 验证记录（2026-12-07）
 
+## 2026-12-08 独立授权与实际只读联调
+
+用户提供Desktop客户端并在本人选择的Chrome完成Google只读授权，回调成功，凭证由当前用户DPAPI加密保存到AppData私有目录；未复用Android凭证。下载客户端在所有本机worktree共享的私有exclude中忽略，公开.gitignore另补通用client_secret_*.json规则，真实文件不入Git。
+
+授权刷新成功，原交换表Schedule/Focus Modes两格读取成功；正式CLI sync成功，dry-run正确显示缓存过期、desired=invalid，不派发锁定。真实revision、行数、时间和内容仅保留私有目录，不写本报告。无任何Google写操作或真实日程/上传开关修改，两个正式执行开关仍false，无自启任务。
+
+定位到本机代理绕过规则使Sheets直连超时。新增用户显式本地HTTP代理配置，单个Request经HTTPS CONNECT访问固定Google端点、保留目标Host/TLS校验；不更改系统代理/绕过列表，不全局monkeypatch。初始代理Host错误导致HTTP404已修正，并由真实sync验证。代理只接受loopback及显式端口，不接受带用户名密码、路径或外部主机的URL。
+
+新增代理安全回归，当前本机23项测试全部通过。原d697517的22项远端CI成功记录仍保留，新的CI结果另行核对。后续仍需有效新日程、Chrome/Edge四窗口及正式调度/后台实测，不以只读同步成功替代实际拦截验收。
+
+更新便携候选v0.1.1，SHA256 `06eb9ce26da5def39afa278b1d3ddf824767334906309071608998564b16374a`；不包含真实配置/客户端/凭证/缓存。使用旧v0.1.0包不会获得本轮代理修复，应使用新版或当前源码。
+
+以下为2026-12-07初始交付记录；当时尚未授权的历史状态由上述补充取代。
+
 基线afb1193，独立`codex/windows-focus-agent`、`work/windows-focus-agent`工作区。保留root/ui-redesign及sleep-supervision工作区与Android全部未完成任务，不合并main。
 
 交付便携候选包`lifeos-windows-agent-v0.1.0.zip`（本机outputs，不提交二进制），SHA256 `ccf415ae2dde1ecae10464e6b4c3b107ccd0ccb5d8d24fcea991f77bd0487484`；双击doctor.cmd和preview-demo.cmd仅诊断/模拟，不锁定。不是已安装自启的正式服务。

@@ -7,12 +7,24 @@ import json
 import secrets
 import time
 from urllib.parse import urlencode, urlparse, parse_qs
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 import re
 import webbrowser
 from .platform import atomic, read
 
 SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly'
+EXPLICIT_PROXY = None
+
+
+def configure_proxy(url=None):
+    """Optional user-selected local proxy; never changes OS proxy/bypass settings."""
+    global EXPLICIT_PROXY
+    if url is not None:
+        parsed = urlparse(url)
+        if (parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', 'localhost') or
+                not parsed.port or parsed.username or parsed.password or parsed.path not in ('', '/') or parsed.query or parsed.fragment):
+            raise ValueError('LOCAL_PROXY_REQUIRED')
+    EXPLICIT_PROXY = url
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -27,7 +39,14 @@ def request(url, data=None, token=None):
     if token:
         headers['Authorization'] = 'Bearer '+token
     payload = urlencode(data).encode() if data is not None else None
-    with build_opener(NoRedirect).open(Request(url, data=payload, headers=headers), timeout=10) as response:
+    req = Request(url, data=payload, headers=headers)
+    handlers = [NoRedirect]
+    if EXPLICIT_PROXY:
+        # Request.set_proxy uses HTTPS CONNECT; ProxyHandler({}) avoids OS bypass rules.
+        req.add_unredirected_header('Host', urlparse(url).netloc)
+        req.set_proxy(urlparse(EXPLICIT_PROXY).netloc, 'http')
+        handlers.append(ProxyHandler({}))
+    with build_opener(*handlers).open(req, timeout=10) as response:
         body = response.read(262145)
         if len(body) > 262144:
             raise ValueError('BODY_TOO_LARGE')

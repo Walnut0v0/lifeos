@@ -6,7 +6,7 @@ import time
 import sys
 from .core import accept, validate, decision, Engine, instant
 from .platform import atomic, read, doctor, ColdTurkeyAdapter, SingleInstance
-from .google import OAuth, SheetsSource
+from .google import OAuth, SheetsSource, configure_proxy
 
 
 def main():
@@ -19,6 +19,7 @@ def main():
     args = parser.parse_args()
     home = args.home
     cfg = read(home/'config.json', {})
+    configure_proxy(cfg.get('proxy_url'))
     exe = cfg.get('exe', r'C:\Program Files\Cold Turkey\Cold Turkey Blocker.exe')
     if args.action == 'doctor':
         print(json.dumps(doctor(exe), ensure_ascii=False))

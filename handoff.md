@@ -1,5 +1,8 @@
 # 项目交接
 
+## 2026-12-08 — Windows桌面授权与只读连接
+用户提供独立Desktop JSON，已复制到AppData私有目录；用户通过Chrome本人完成授权，DPAPI保存、刷新及Google两格GET读取成功，CLI sync也通过。原交换表读取时已过期，dry-run明确invalid，不执行旧计划。网络问题确认为本地Sheets代理绕过；已实现私有显式loopback HTTP代理的HTTPS CONNECT并保留目标Host/TLS，未改系统设置。真实配置/凭证/计划仅私有目录，通用OAuth下载忽略规则入Git；23项本机测试通过。未启用正式锁定/自启，未修改真实日程、Android或云端任何表，旧验收缺口保留。
+
 ## 2026-12-07 — Windows P0-WIN独立候选
 
 追加验证：源码d697517的GitHub Windows Actions 47839342275，unit job（22项测试及dry-run）成功。真实浏览器/桌面Google授权/后台自然场景缺口仍按报告保留，不能由CI替代。

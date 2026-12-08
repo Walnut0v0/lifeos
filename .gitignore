@@ -18,6 +18,7 @@ local.properties
 secrets/
 credentials/
 google-services.json
+client_secret_*.json
 # Private runtime records
 private/
 **/private/
