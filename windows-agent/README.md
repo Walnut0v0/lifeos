@@ -1,5 +1,25 @@
 # Windows 专注代理（P0-WIN 候选）
 
+## 2026-12-09 桌面界面、托盘与后台运行
+
+用户确认此前误关控制台，并授权改为关闭界面仍运行的程序。现分成后台调度和独立界面，桌面LifeOS快捷方式使用绿色圆环图标；关闭窗口或“收起到托盘”只收起界面，点击托盘或再开桌面快捷方式会恢复同一界面。“退出界面（后台继续）”仅关闭界面/托盘，不取消专注或停止后台。
+
+后台由当前用户计划任务`LifeOS Windows Focus Agent`启动，登录、解锁、系统恢复事件触发检查；任务设置Hidden=false、LeastPrivilege、InteractiveToken、IgnoreNew，不需要管理员、不隐藏系统进程、不无限重启，不绕过用户在Task Scheduler停用/删除的控制。使用pythonw仅为去掉控制台依赖，任务和进程仍可正常查看及停止；当前用户登录会话外不运行。旧Startup目录的控制台入口已核对并移除。
+
+管理登录启动：
+
+```powershell
+python -m lifeos_win.task_startup status
+python -m lifeos_win.task_startup install
+python -m lifeos_win.task_startup remove
+```
+
+也可在Windows任务计划程序中停用/删除上述名称的自身任务。移除自启不会停止现有进程，也不能撤销已生效native timer；卸载前确认计时到期后正常停用LifeOS组。旧startup模块命令兼容查询和管理新入口。桌面快捷方式指向`pythonw -m lifeos_win.ui`，工作目录为此目录，图标为assets/green-ring.ico；后台任务指向`pythonw -m lifeos_win.background`。实际配置/凭证/状态都在AppData，切勿进Git。
+
+关闭UI、托盘恢复、桌面再开、后台单实例及租约不重复已通过本机受限测试；真正自然重启/唤醒触发仍待后续实际使用验证。lifecycle.json只记后台入口/退出/异常类型固定字段，不记异常正文或栈；退出原因不会再只留在消失的控制台。没有浏览内容、标题、Cookie、其它应用状态采集。
+
+以下为此前迭代记录，当前桌面/启动方式以上述说明为准。
+
 Python 3.10+，仅标准库，无第三方运行依赖。使用本机合法Cold Turkey；不下载或分发厂商程序，不购买/启动Pro试用。实际短测和已知缺口见[验证报告](../tests/WINDOWS_FOCUS_VERIFICATION.md)。这是默认不启用的候选；2026-12-08已完成独立Windows授权及原交换表只读联调，读取时计划已过期，正确放行，全天后台验收仍待完成。
 
 解压便携包后可双击`doctor.cmd`查看本机诊断，或`preview-demo.cmd`查看虚构专注/休息结果；这两个入口均不会锁定。正式运行须按下方步骤准备独立授权并完成验收。

@@ -99,11 +99,13 @@ if __name__ == '__main__':
     project=Path(__file__).resolve().parents[1]
     home=Path(os.environ['LOCALAPPDATA'])/'LifeOSWindows'
     target=startup_folder()/ENTRY_NAME
+    from .task_startup import install as install_task,query as query_task,remove as remove_task
     if args.action=='install':
-        target=install(home,project)
+        install_task(project)
     elif args.action=='remove' and target.exists():
         expected=render_entry(sys.executable,project).replace('\r\n','\n')
         if target.read_text(encoding='utf8').replace('\r\n','\n')!=expected:
             raise ValueError('DIFFERENT_ENTRY_NOT_REMOVED')
         target.unlink()
-    print(json.dumps({'startup_entry_exists':target.is_file(),'current_user_only':True}))
+    if args.action=='remove':remove_task(project)
+    print(json.dumps({'legacy_startup_entry_exists':target.is_file(),'scheduled_task_registered':query_task() is not None,'current_user_only':True}))
