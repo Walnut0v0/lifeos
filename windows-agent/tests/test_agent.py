@@ -211,6 +211,7 @@ class WindowsAndSourceTests(unittest.TestCase):
                 p.return_value.wait.side_effect=subprocess.TimeoutExpired('fake',10)
                 self.assertFalse(adapter('start',1))
                 self.assertEqual(['-start','LifeOS','-lock','1'],p.call_args.args[0][1:])
+                self.assertEqual(subprocess.CREATE_NO_WINDOW,p.call_args.kwargs['creationflags'])
                 p.return_value.kill.assert_not_called()
                 with self.assertRaises(ValueError):adapter('toggle',0)
 

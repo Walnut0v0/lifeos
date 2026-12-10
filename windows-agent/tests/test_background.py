@@ -1,11 +1,30 @@
 import sys
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
+import tempfile
+import subprocess
+from unittest.mock import patch
 from lifeos_win.background import run
 from lifeos_win.task_startup import render_task,NS
+from lifeos_win.platform import no_console, ui_running
 
 
 class BackgroundTests(unittest.TestCase):
+    def test_actual_console_child_has_no_console_window(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script=Path(folder)/'probe.py';result=Path(folder)/'result.json'
+            script.write_text('import ctypes,json,sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text(json.dumps({"has_console":bool(ctypes.windll.kernel32.GetConsoleWindow())}))\n')
+            p=subprocess.run([sys.executable,str(script),str(result)],capture_output=True,timeout=10,**no_console())
+            self.assertEqual(0,p.returncode)
+            import json
+            self.assertFalse(json.loads(result.read_text())['has_console'])
+
+    def test_process_check_disables_child_console(self):
+        with patch('lifeos_win.platform.subprocess.run') as call:
+            call.return_value.returncode=0;call.return_value.stdout=b''
+            self.assertFalse(ui_running())
+            self.assertEqual(subprocess.CREATE_NO_WINDOW,call.call_args.kwargs['creationflags'])
     def test_console_is_not_required_and_restored(self):
         events=[];previous=sys.stdout
         def agent():print('status');self.assertEqual('run',sys.argv[1])

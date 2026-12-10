@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import subprocess
 import xml.etree.ElementTree as ET
-from .platform import atomic, read
+from .platform import atomic, read, no_console
 
 ENTRY_NAME = 'LifeOS Windows Focus.cmd'
 
@@ -36,7 +36,7 @@ def boot_signature():
     query="*[System[Provider[@Name='Microsoft-Windows-Kernel-General'] and (EventID=12)]]"
     try:
         raw = subprocess.check_output(['wevtutil.exe','qe','System','/q:'+query,'/rd:true','/c:1','/f:xml'],
-                                      stderr=subprocess.DEVNULL, timeout=5)
+                                      stderr=subprocess.DEVNULL, timeout=5, **no_console())
         if len(raw)>64000:
             return None
         root = ET.fromstring(raw)

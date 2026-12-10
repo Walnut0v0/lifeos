@@ -7,6 +7,11 @@ import subprocess
 import tempfile
 
 
+def no_console():
+    """Console child tools must not create a window when launched by pythonw."""
+    return {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+
+
 def atomic(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,7 +71,7 @@ class ColdTurkeyAdapter:
         args = [self.exe, '-'+command, 'LifeOS']
         if command == 'start':
             args += ['-lock', str(minutes)]
-        process = subprocess.Popen(args, shell=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen(args, shell=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **no_console())
         try:
             return process.wait(timeout=10) == 0
         except subprocess.TimeoutExpired:
@@ -76,7 +81,7 @@ class ColdTurkeyAdapter:
 
 def ui_running():
     result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Cold Turkey Blocker.exe', '/FO', 'CSV', '/NH'],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, **no_console())
     if result.returncode != 0:
         raise RuntimeError('PROCESS_CHECK_UNKNOWN')
     return b'cold turkey blocker.exe' in result.stdout.lower()

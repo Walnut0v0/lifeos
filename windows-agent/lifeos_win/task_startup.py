@@ -5,6 +5,7 @@ import subprocess
 import sys
 import os
 import csv
+from .platform import no_console
 
 TASK_NAME='LifeOS Windows Focus Agent'
 NS='http://schemas.microsoft.com/windows/2004/02/mit/task'
@@ -42,7 +43,7 @@ def _parse(data):
 
 
 def query():
-    result=subprocess.run(['schtasks.exe','/query','/tn',TASK_NAME,'/xml'],capture_output=True,timeout=10)
+    result=subprocess.run(['schtasks.exe','/query','/tn',TASK_NAME,'/xml'],capture_output=True,timeout=10,**no_console())
     return _parse(result.stdout) if result.returncode==0 else None
 
 
@@ -59,11 +60,11 @@ def install(project):
     home=Path(os.environ['LOCALAPPDATA'])/'LifeOSWindows'
     if read(home/'config.json',{}).get('execution_approved') is not True:raise ValueError('EXECUTION_NOT_APPROVED')
     project=Path(project).resolve();verify_owned(query(),project)
-    sid=list(csv.reader(subprocess.check_output(['whoami','/user','/fo','csv','/nh'],text=True,timeout=10).splitlines()))[0][1]
+    sid=list(csv.reader(subprocess.check_output(['whoami','/user','/fo','csv','/nh'],text=True,timeout=10,**no_console()).splitlines()))[0][1]
     pythonw=Path(sys.executable).with_name('pythonw.exe')
     if not pythonw.is_file():raise ValueError('PYTHONW_NOT_FOUND')
     spec=home/'task-startup.xml';spec.write_text(render_task(sid,pythonw,project),encoding='utf16')
-    result=subprocess.run(['schtasks.exe','/create','/tn',TASK_NAME,'/xml',str(spec),'/f'],capture_output=True,timeout=15)
+    result=subprocess.run(['schtasks.exe','/create','/tn',TASK_NAME,'/xml',str(spec),'/f'],capture_output=True,timeout=15,**no_console())
     if result.returncode:raise RuntimeError('TASK_REGISTRATION_FAILED')
     current=query()
     if current is None:raise RuntimeError('TASK_NOT_READ_BACK')
@@ -75,7 +76,7 @@ def install(project):
 
 def remove(project):
     verify_owned(query(),project)
-    result=subprocess.run(['schtasks.exe','/delete','/tn',TASK_NAME,'/f'],capture_output=True,timeout=10)
+    result=subprocess.run(['schtasks.exe','/delete','/tn',TASK_NAME,'/f'],capture_output=True,timeout=10,**no_console())
     if result.returncode and query() is not None:raise RuntimeError('TASK_REMOVAL_NOT_CONFIRMED')
 
 

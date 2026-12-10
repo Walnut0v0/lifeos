@@ -38,6 +38,8 @@ class StartupTests(unittest.TestCase):
             self.assertIn('/c:1',args)
             self.assertIn('System',args)
             self.assertNotIn('Application',args)
+            import subprocess
+            self.assertEqual(subprocess.CREATE_NO_WINDOW,call.call_args.kwargs['creationflags'])
 
     def test_install_is_idempotent_and_preserves_existing_entry(self):
         with tempfile.TemporaryDirectory() as folder:

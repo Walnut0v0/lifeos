@@ -1,5 +1,11 @@
 # Windows 专注代理（P0-WIN 候选）
 
+## 后台子命令无窗口修复（2026-12-10）
+
+pythonw不显示主控制台，但其启动的console工具仍可能创建独立黑框。后台的tasklist、wevtutil、schtasks、whoami及native CLI派发统一设置Windows CREATE_NO_WINDOW；输出仍通过管道读取，不显示控制台。该标志只针对console子进程，不隐藏系统任务/进程或厂商GUI安全提示，也不改变CT撤权/系统最终控制。依据[Microsoft进程创建标志](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags)。
+
+已更新当前后台进程，保留原native租约和命令意图，无重复start。36项本机测试通过，其中真实启动的console测试进程GetConsoleWindow返回空句柄，另外检查native/进程检测/启动事件查询均携带该标志；不是通过读取屏幕或其它窗口做验证。桌面/托盘界面继续按用户操作显示，后台不依赖可见控制台。
+
 ## 2026-12-09 桌面界面、托盘与后台运行
 
 用户确认此前误关控制台，并授权改为关闭界面仍运行的程序。现分成后台调度和独立界面，桌面LifeOS快捷方式使用绿色圆环图标；关闭窗口或“收起到托盘”只收起界面，点击托盘或再开桌面快捷方式会恢复同一界面。“退出界面（后台继续）”仅关闭界面/托盘，不取消专注或停止后台。
