@@ -28,13 +28,15 @@ object ExecutionGuard {
         if (initialized && lastCheck > 0 && now - lastCheck in 0..999) return
         lastCheck = now
         val store = LabStore(context)
+        val pauseLeft = FocusBudget(context).pauseRemaining(store.focusKey, now)
         val delay = ExecutionGuardPolicy.delay(store.phase() == Phase.ACTIVE, store.isWhitelistSession,
-            FocusAccessibilityService.live != null, usageGranted(context), store.remainingMillis())
+            FocusAccessibilityService.live != null, usageGranted(context), store.remainingMillis(), pauseLeft)
         if (delay == null) { if (!initialized || key.isNotEmpty()) cancel(context); return }
         val signature = store.exitToken + ":" + store.session()?.end + ":" + store.exact()
         val changed = signature != key
         if (changed) failures = 0
-        if (!ExecutionGuardPolicy.shouldSchedule(changed, due, now) || failures >= 2) return
+        val earlier = ExecutionGuardPolicy.pauseNeedsEarlierCheck(pauseLeft, due, now)
+        if (failures >= 2 || (!earlier && !ExecutionGuardPolicy.shouldSchedule(changed, due, now))) return
         key = signature; initialized = true
         val next = now + delay
         val pending = PendingIntent.getBroadcast(context, REQUEST, intent(context)
@@ -61,8 +63,14 @@ class ExecutionGuardReceiver : BroadcastReceiver() {
         val store = LabStore(context)
         if (store.session() == null) return
         if (intent.getStringExtra("session") != store.exitToken) return
-        if (!store.isWhitelistSession || store.phase() != Phase.ACTIVE || FocusAccessibilityService.live == null || !usageGranted(context)) {
+        if (!store.isWhitelistSession || store.phase() != Phase.ACTIVE) {
             ExecutionGuard.cancel(context); return
+        }
+        if (FocusAccessibilityService.live == null || !usageGranted(context)) {
+            ExecutionGuard.cancel(context)
+            // One status refresh only. Android owns binding and the user's permission switches.
+            if (store.session()?.planned == true) PlanRuntime.reconcile(context)
+            return
         }
         ExecutionGuard.received()
         RuntimeJournal.record(context, "GUARD_ALARM_RECEIVED", (SystemClock.elapsedRealtime() - intent.getLongExtra("due", SystemClock.elapsedRealtime())).coerceAtLeast(0))

@@ -10,6 +10,7 @@ object PlanRuntime {
     private var busy = false
     private var lastTick = 0L
     private var registeredAt = -1L
+    private var lastRecognition: RecognitionStatus? = null
     fun tick(context: Context) {
         val elapsed = SystemClock.elapsedRealtime()
         if (elapsed - lastTick < 1000) return
@@ -85,7 +86,16 @@ object PlanRuntime {
                 store.stop("PLAN_CHANGE_SYNCED")
             }
             val session = store.session()
-            val connected = FocusAccessibilityService.live != null && usageGranted(context) && plans.prefs.contains("prepared_managed")
+            val live = FocusAccessibilityService.live != null
+            val recognition = RecognitionStatus.resolve(live,
+                if (!live && selected != null) FocusPermissions.accessibilitySetting(context) else null,
+                live && usageGranted(context), plans.prefs.contains("prepared_managed"))
+            val connected = recognition == RecognitionStatus.READY
+            if (selected == null) lastRecognition = null
+            else if (recognition != lastRecognition) {
+                RuntimeJournal.record(context, "RECOGNITION_" + recognition.name)
+                lastRecognition = recognition
+            }
             if (selected != null && connected) {
                 val managed = plans.prefs.getStringSet("prepared_managed", emptySet())!!.toSet()
                 if (store.focusKey != EffectiveSchedule.key(selected) || session?.planned != true || session.start != selected.start || session.end != selected.end || store.phase() != Phase.ACTIVE) {
@@ -95,6 +105,7 @@ object PlanRuntime {
             if (selected != null && connected && !selected.id.startsWith("__sleep__:")) FocusArrival.reconcile(context)
             if(selected?.id?.startsWith("__sleep__:")==true && connected)SleepRuntime.arrive(context)
             val status = when {
+                selected != null && !connected -> recognition.hint
                 selected?.id?.startsWith("__sleep__:")==true && connected -> selected.title+" · 已按本机规则进入"
                 selected?.let(LocalFocusPolicy::isLocal) == true && connected -> if (store.paused) "本机补充专注暂停中，仍不可编辑" else "正在执行本机补充专注"
                 decision.task==null && SleepRuntime.error.isNotBlank() -> SleepRuntime.error
@@ -105,13 +116,13 @@ object PlanRuntime {
                 decision.unknownMode -> "不支持此模式，当前放行"
                 recoveryHold -> "窗口识别异常，已暂时放行；等待健康恢复或人工处理"
                 decision.task != null && selected == null -> "本段已解除，结束前不自动重启"
-                selected != null && !connected -> "时段已开始，应用识别权限未就绪，暂未管控"
                 selected != null && store.paused -> "本段暂停中，结束顺延；下一段到点优先"
                 selected != null -> "正在执行已缓存的计划"
                 else -> "当前自由时段"
             }
             if (plans.prefs.getString("execution_status", "") != status) plans.prefs.edit().putString("execution_status", status).apply()
-            PlanStatusNotice.update(context, plans.armed || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true, store.phase() == Phase.ACTIVE, status)
+            PlanStatusNotice.update(context, plans.armed || selected != null || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true,
+                store.phase() == Phase.ACTIVE, status, selected != null && !connected)
             val boundary = if (plans.armed || SleepRuntime.enabled(context) || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true) decision.nextBoundary else null
             val trigger = boundary ?: 0L
             if (trigger != registeredAt || forceAlarm) {

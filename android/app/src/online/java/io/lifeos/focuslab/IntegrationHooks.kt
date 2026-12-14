@@ -63,6 +63,15 @@ object IntegrationHooks {
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(packages, packageFilter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(packages, packageFilter)
         catalogExecutor.execute {
+            // Android 15+: check only this launch after Android has already started us.
+            // No intent, caller, PID, history or start reason is stored.
+            if (Build.VERSION.SDK_INT >= 35) runCatching {
+                val launch = app.getSystemService(android.app.ActivityManager::class.java)
+                    .getHistoricalProcessStartReasons(1).firstOrNull()
+                if (launch != null && launch.pid == android.os.Process.myPid() && launch.wasForceStopped()) {
+                    RuntimeJournal.record(app, "FIRST_LAUNCH_AFTER_FORCE_STOP")
+                }
+            }
             try { SyncWork.schedule(app) }
             catch (_: Exception) { LabStore(app).log("SYNC_SCHEDULING_FAILED") }
         }
@@ -87,6 +96,11 @@ object IntegrationHooks {
         ExecutionGuard.cancel(context)
         FocusExecution.end(FocusAccessibilityService.live)
         PlanRuntime.stopping(context, code, planned)
+        if (planned && code == "SERVICE_UNBOUND") {
+            val app = context.applicationContext
+            // Re-evaluate once after the service clears its live reference.
+            android.os.Handler(android.os.Looper.getMainLooper()).post { PlanRuntime.reconcile(app) }
+        }
     }
     fun maintainExecution(service: FocusAccessibilityService, active: Boolean) {
         FocusExecution.update(service, active)

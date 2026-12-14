@@ -13,7 +13,7 @@ class FocusBudget(context: Context) {
     fun extension(key: String): Long = if (same(key)) (prefs.getLong("used", 0) + prefs.getLong("reserved", 0)).coerceIn(0, FocusBudgetPolicy.PAUSE_LIMIT) else 0
     private fun state(key: String) = if (!same(key)) PauseState() else PauseState(
         prefs.getLong("used", 0), prefs.getLong("reserved", 0), prefs.getLong("began", 0), prefs.getInt("boot", -1))
-    fun pauseRemaining(key: String) = state(key).remaining(SystemClock.elapsedRealtime(), boot)
+    fun pauseRemaining(key: String, now: Long = SystemClock.elapsedRealtime()) = state(key).remaining(now, boot)
     fun used(key: String) = state(key).consumed(SystemClock.elapsedRealtime(), boot)
     fun remaining(key: String) = (FocusBudgetPolicy.PAUSE_LIMIT - used(key)).coerceAtLeast(0)
     private fun save(key: String, state: PauseState) = prefs.edit().putString("pause_key", key)
