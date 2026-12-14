@@ -103,6 +103,54 @@ class SchedulerTests(unittest.TestCase):
         self.engine.tick(fixture(),NOW+2000,11)
         self.assertTrue(self.s['clock_hold']);self.assertEqual(1,len(self.calls))
 
+    def test_backward_correction_waits_for_both_deadlines_and_one_cleanup(self):
+        p=fixture(7200)
+        self.engine.tick(p,NOW,100)
+        self.engine.tick(p,NOW+8,120,server_time=NOW+8)
+        self.assertTrue(self.s['clock_hold'])
+        self.engine.tick(p,NOW+38,150,server_time=NOW+37)
+        self.assertFalse(self.s['clock_hold'])
+        self.engine.tick(p,NOW+1798,1910)
+        self.assertEqual([('start',30)],self.calls)
+        self.engine.tick(p,NOW+1810,1922)
+        self.engine.tick(p,NOW+1811,1923)
+        self.assertEqual([('start',30),('stop',0),('start',30)],self.calls)
+
+    def test_forward_jump_never_cuts_monotonic_deadline_or_replays_finished_task(self):
+        p=fixture()
+        self.engine.tick(p,NOW,100)
+        self.engine.tick(p,NOW+4000,101)
+        self.engine.tick(p,NOW+4030,131,server_time=NOW+4030)
+        self.assertEqual('free',self.s['desired'])
+        self.assertEqual([('start',30)],self.calls)
+        self.engine.tick(p,NOW+5809,1910)
+        self.assertEqual([('start',30),('stop',0)],self.calls)
+
+    def test_legacy_hold_needs_new_confirmed_time_and_valid_schedule(self):
+        self.s.update(clock_hold=True,pending=True,lease_mono=80,lock_until_estimated=NOW-20)
+        for t,server,plan in [(0,NOW,fixture()),(8,NOW+8,fixture()),(11,None,fixture()),
+                              (20,NOW+14,fixture()),(30,NOW+30,None),(40,None,fixture())]:
+            self.engine.tick(plan,NOW+t,100+t,server_time=server)
+            self.assertTrue(self.s['clock_hold'])
+            self.assertEqual([],self.calls)
+        self.engine.tick(fixture(240),NOW+50,150,server_time=NOW+50)
+        self.engine.tick(fixture(240),NOW+51,151)
+        self.assertEqual([('stop',0),('start',2)],self.calls)
+
+    def test_second_adjustment_resets_stability_check(self):
+        self.s.update(clock_hold=True)
+        self.engine.tick(fixture(),NOW,10)
+        self.engine.tick(fixture(),NOW+30,30,server_time=NOW+30)
+        self.assertTrue(self.s['clock_hold'])
+        self.assertEqual([],self.calls)
+
+    def test_unconfirmed_uptime_reset_bounds_old_lease(self):
+        self.s.update(wall=NOW-1,mono=99999,pending=True,lease_mono=100000,lock_until_estimated=NOW+10)
+        self.engine.tick(fixture(),NOW,5)
+        self.engine.tick(fixture(),NOW+30,35,server_time=NOW+30)
+        self.assertEqual(1815,self.s['lease_mono'])
+        self.assertEqual([],self.calls)
+
     def test_restart_reuses_pending_intent_and_does_not_replay(self):
         p=fixture();self.engine.tick(p,NOW,10)
         restarted=Engine(copy.deepcopy(self.s),lambda _:None,self.native,{'focus':True},{'focus'})
@@ -135,6 +183,25 @@ class SchedulerTests(unittest.TestCase):
 
 
 class WindowsAndSourceTests(unittest.TestCase):
+    def test_https_response_date_is_optional_and_never_reused(self):
+        from lifeos_win.google import trusted_date
+        from email.utils import formatdate
+        self.assertEqual(NOW,trusted_date(formatdate(NOW,usegmt=True)))
+        for invalid in (None,'','invalid','12 Jan 2027 08:00:00'):
+            self.assertIsNone(trusted_date(invalid))
+        class Auth:
+            def access_token(self):return 'fake'
+        source=SheetsSource('EXAMPLE_PRIVATE_TEST_ID',Auth())
+        with patch('lifeos_win.google.build_opener') as opener:
+            res=opener.return_value.open.return_value.__enter__.return_value
+            res.read.return_value=json.dumps({'valueRanges':[{'values':[[json.dumps(fixture())]]},
+                {'values':[[json.dumps({'schema_version':1,'modes':[]})]]}]}).encode()
+            res.headers={'Date':formatdate(NOW,usegmt=True)}
+            source.fetch()
+            self.assertEqual(NOW,source.server_time)
+            res.headers={}
+            source.fetch()
+            self.assertIsNone(source.server_time)
     def test_explicit_execution_acceptance_does_not_claim_full_verification(self):
         from lifeos_win.__main__ import execution_enabled
         cfg={'execution_approved':True,'short_test_passed':False,'short_test_accepted':True}

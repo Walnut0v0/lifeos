@@ -76,6 +76,7 @@ def main():
         try:
             while True:
                 now, mono = time.time(), time.monotonic()
+                server_time = None
                 if mono >= poll:
                     try:
                         new, modes = source.fetch()
@@ -85,12 +86,14 @@ def main():
                         engine.known = modes
                         failures = 0
                         state['sync_status'] = 'ok'
+                        # Only this tick's validated, accepted, durably cached response.
+                        server_time = source.server_time
                     except Exception:
                         failures = min(failures+1, 8)
                         state['sync_status'] = 'unavailable_or_auth_required_cached_plan_only'
                     poll = time.monotonic()+min(900, 30*2**failures)
                 # Recompute AFTER network waits. Never dispatch with stale pre-request time.
-                engine.tick(plan, time.time(), time.monotonic())
+                engine.tick(plan, time.time(), time.monotonic(), server_time=server_time)
                 view = {key: state.get(key) for key in ('desired', 'observed', 'reason', 'command_status', 'sync_status', 'lock_until_estimated')}
                 if view != displayed:
                     print(json.dumps(view, ensure_ascii=False), flush=True)

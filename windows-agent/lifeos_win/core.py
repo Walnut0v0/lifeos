@@ -84,18 +84,35 @@ class Engine:
         self.state, self.persist, self.adapter = state, persist, adapter
         self.mapping, self.known = mapping, known_modes
 
-    def tick(self, plan, now, mono):
+    def tick(self, plan, now, mono, *, server_time=None):
         s = self.state
         s.setdefault('last_verified_at', None)
         d = decision(plan, now, self.mapping, self.known)
         s.update(desired=d['desired'], reason=d['reason'], revision=plan['revision'] if plan else 0)
-        if 'wall' in s and abs((now-s['wall'])-(mono-s['mono'])) > 5:
+        if 'wall' in s and (mono < s['mono'] or abs((now-s['wall'])-(mono-s['mono'])) > 5):
+            if mono < s['mono']:
+                # Unconfirmed reboot. Never carry an old uptime deadline into a new boot.
+                if s.get('pending'):
+                    s['lease_mono'] = mono + 1810
+                s.pop('retry_after', None)
             s['clock_hold'] = True
+            s['stable_since_mono'] = mono
         s.update(wall=now, mono=mono)
         if s.get('clock_hold'):
-            s.update(observed='degraded', reason='CLOCK_CHANGED_REVIEW_REQUIRED')
-            self.persist(s)
-            return s
+            # Older versions persisted a hold without a start time. Wait for a
+            # stable interval and a NEW accepted Sheets response, even after restart.
+            stable = mono - s.setdefault('stable_since_mono', mono) >= 10
+            confirmed = server_time is not None and abs(now-server_time) <= 5
+            if not (stable and confirmed and d['desired'] != 'invalid'):
+                s.update(observed='degraded', reason='CLOCK_WAITING_FOR_SYNC')
+                self.persist(s)
+                return s
+            s['clock_hold'] = False
+            s.pop('stable_since_mono', None)
+            if s.get('pending'):
+                # A correction in either direction must never shorten an existing lease.
+                s['lease_mono'] = max(s['lease_mono'], mono + max(0, s['lock_until_estimated']-now))
+            s['clock_recovered_at'] = now
         if s.get('pending') and mono < s['lease_mono']:
             s['observed'] = 'degraded' if s.get('command_status') == 'outcome_unknown' else 'unknown'
             if d['desired'] != 'focus' or d.get('end', math.inf) < s['lock_until_estimated']:

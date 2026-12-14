@@ -1,6 +1,7 @@
 """Independent desktop OAuth; read-only Sheets transport. No Android credentials."""
 import base64
 import ctypes
+from email.utils import parsedate_to_datetime
 import hashlib
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import json
@@ -32,7 +33,18 @@ class NoRedirect(HTTPRedirectHandler):
         raise ValueError('REDIRECT_REJECTED')
 
 
-def request(url, data=None, token=None):
+def trusted_date(value):
+    """Only use an explicit UTC Date from the existing HTTPS response."""
+    try:
+        date = parsedate_to_datetime(value)
+        if date is not None and date.utcoffset() is not None and date.utcoffset().total_seconds() == 0:
+            return date.timestamp()
+    except (TypeError, ValueError, OverflowError, OSError, AttributeError):
+        pass
+    return None
+
+
+def request(url, data=None, token=None, on_date=None):
     if urlparse(url).scheme != 'https' or urlparse(url).netloc not in ('oauth2.googleapis.com', 'sheets.googleapis.com'):
         raise ValueError('ENDPOINT')
     headers = {'Accept': 'application/json'}
@@ -50,7 +62,10 @@ def request(url, data=None, token=None):
         body = response.read(262145)
         if len(body) > 262144:
             raise ValueError('BODY_TOO_LARGE')
-        return json.loads(body)
+        result = json.loads(body)
+        if on_date is not None:
+            on_date(trusted_date(response.headers.get('Date')))
+        return result
 
 
 class Blob(ctypes.Structure):
@@ -148,12 +163,20 @@ def parse_values(payload):
 
 
 class SheetsSource:
-    def __init__(self, spreadsheet_id, oauth, transport=request):
+    def __init__(self, spreadsheet_id, oauth, transport=None):
         if not re.fullmatch(r'[A-Za-z0-9_-]{10,150}', spreadsheet_id):
             raise ValueError('SHEET_ID')
         self.url = f'https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}/values:batchGet?'+urlencode([
             ('ranges', "'Schedule'!A2"), ('ranges', "'Focus Modes'!A2"), ('valueRenderOption', 'UNFORMATTED_VALUE')])
         self.oauth, self.transport = oauth, transport
+        self.server_time = None
+
+    def _record_time(self, value):
+        self.server_time = value
 
     def fetch(self):
-        return parse_values(self.transport(self.url, token=self.oauth.access_token()))
+        self.server_time = None
+        token = self.oauth.access_token()
+        if self.transport is not None:
+            return parse_values(self.transport(self.url, token=token))
+        return parse_values(request(self.url, token=token, on_date=self._record_time))

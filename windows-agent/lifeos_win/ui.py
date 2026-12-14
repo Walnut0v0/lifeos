@@ -58,7 +58,16 @@ def main():
             except Exception:state={}
             status.set('后台调度正在运行' if running else '后台调度未运行')
             mode={'focus':'当前是专注时段','free':'当前是自由时段','invalid':'计划未就绪或已过期'}.get(state.get('desired'),'正在核对计划')
-            if state.get('clock_hold'):mode='系统时间变化，需检查后台状态'
+            if state.get('clock_hold'):
+                mode='系统时间有变化，暂不发新指令。\n联网校时并同步日程后自动恢复。'
+            elif state.get('reason')=='TAIL_GAP_UNDER_ONE_MINUTE':
+                mode='本段剩余时间不足 70 秒，不再新开拦截。'
+            elif state.get('command_status')=='outcome_unknown':
+                mode+='，拦截指令结果未确认。\n请检查 Cold Turkey 是否已从托盘退出。'
+            elif state.get('reason')=='CHANGE_RECEIVED_OLD_TIMER_REMAINS':
+                mode+='，旧拦截预计 '+time.strftime('%H:%M',time.localtime(state['lock_until_estimated']))+' 到期。'
+            elif state.get('pending') and state.get('command_status')=='command_accepted':
+                mode+='，已发拦截指令。\n网页效果尚未核实。'
             detail.set(mode+'\n关闭这个界面，后台仍会继续。'+('' if tray.available else '\n托盘暂不可用，可从桌面再次打开。'))
             try:
                 while True:
