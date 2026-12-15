@@ -28,3 +28,11 @@
 - [前台服务类型](https://developer.android.com/develop/background-work/services/fgs/service-types)
 - [原生桌面小组件](https://developer.android.com/develop/ui/views/appwidgets)
 - [WallpaperService.Engine可见性生命周期](https://developer.android.com/reference/android/service/wallpaper/WallpaperService.Engine#onVisibilityChanged(boolean))
+
+## 2026-12-15 强停与锁机显示
+
+安卓系统会区分两种停止方式。通过[前台服务任务管理器停止应用](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping)会结束进程，已安排的任务和闹钟仍可执行。设置内的[强行停止](https://developer.android.com/about/versions/15/behavior-changes-all)会使应用保持停止状态，Android 15 起还会取消待执行操作。须由本人重新启动或通过系统允许的明确操作解除。此时应用自身不能保证发出通知、显示窗口或自动重启。开机广播只在系统允许投递时生效。
+
+[番茄 ToDo 官方权限说明](https://www.fqtodo.cn/privacy_single_new.html)注明读取使用情况判断白名单，悬浮窗参与锁机，还提到开机广播和可选壁纸。公开资料无法确认其代码调用顺序或每个版本的窗口类型。[使用情况访问](https://developer.android.com/reference/android/app/usage/UsageStatsManager)和[普通悬浮窗](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#TYPE_APPLICATION_OVERLAY)可分别提供前台判断线索及普通应用上层显示。它们不代替无障碍的全部能力，不能让已强停的应用运行。
+
+本项目仅在测试页使用普通悬浮窗。正式版继续依靠已授权的无障碍服务。普通悬浮窗独立模式尚未部署。若后续单独试验，应先验证已知普通前台、锁屏、来电、系统授权窗口和使用事件延迟，未知前台放行。禁止用覆盖层遮挡系统控制。

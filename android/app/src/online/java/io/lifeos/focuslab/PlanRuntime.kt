@@ -122,7 +122,7 @@ object PlanRuntime {
             }
             if (plans.prefs.getString("execution_status", "") != status) plans.prefs.edit().putString("execution_status", status).apply()
             PlanStatusNotice.update(context, plans.armed || selected != null || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true,
-                store.phase() == Phase.ACTIVE, status, selected != null && !connected)
+                store.phase() == Phase.ACTIVE, status, selected?.let { recognition }, selected?.end ?: 0L)
             val boundary = if (plans.armed || SleepRuntime.enabled(context) || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true) decision.nextBoundary else null
             val trigger = boundary ?: 0L
             if (trigger != registeredAt || forceAlarm) {

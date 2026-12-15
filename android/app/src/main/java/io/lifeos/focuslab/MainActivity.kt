@@ -59,7 +59,13 @@ class MainActivity : ComponentActivity() {
     private var exportText = ""
     private var exitRequest by mutableIntStateOf(0)
     private var launcherRequest by mutableIntStateOf(0)
+    var permissionReview by mutableIntStateOf(0)
+        private set
     private fun consumeLauncherIntent(value: Intent?) {
+        if (value?.getBooleanExtra("review_permissions", false) == true) {
+            value.removeExtra("review_permissions")
+            permissionReview++
+        }
         if (value?.getBooleanExtra("request_exit", false) == true) { value.removeExtra("request_exit"); exitRequest++ }
         if (value?.getBooleanExtra("open_allowed_apps", false) == true) {
             value.removeExtra("open_allowed_apps"); launcherRequest++
@@ -95,7 +101,7 @@ class MainActivity : ComponentActivity() {
         catch (_: Exception) { store.log("SETTINGS_UNAVAILABLE") }
     }
     @Composable private fun AppRoot() {
-        var lab by remember { mutableStateOf(false) }
+        var lab by remember(permissionReview) { mutableStateOf(false) }
         var pulse by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) { while (true) { delay(250); pulse++ } }
         val active = remember(pulse) { store.phase() == Phase.ACTIVE && store.isWhitelistSession }

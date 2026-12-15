@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ExecutionGuardPolicyTest {
+    @Test fun onlyConfirmedMissingGrantsRequestABanner() {
+        assertEquals(setOf(RecognitionStatus.DISABLED, RecognitionStatus.USAGE_MISSING),
+            RecognitionStatus.values().filter { it.needsReminder(1000, false) }.toSet())
+    }
+    @Test fun neverRequestABannerForAnExpiredOrRunningSession() {
+        for (status in RecognitionStatus.values()) {
+            assertFalse(status.needsReminder(0, false))
+            assertFalse(status.needsReminder(-1000, false))
+            assertFalse(status.needsReminder(1000, true))
+        }
+    }
     @Test fun pauseEndCanMoveTheNextCheckEarlierOnly() {
         assertTrue(ExecutionGuardPolicy.pauseNeedsEarlierCheck(5000, 31000, 1000))
         assertFalse(ExecutionGuardPolicy.pauseNeedsEarlierCheck(4000, 6000, 2000))

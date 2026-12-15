@@ -51,15 +51,19 @@ object FocusPermissions {
     val notifications = remember(pulse / 4, resumed) {
         Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
-    var shown by remember { mutableStateOf(emptySet<String>()) }
-    var dialog by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf(false) }
-    LaunchedEffect(requested) { if (requested > 0) shown = emptySet() }
-    LaunchedEffect(enabled, connected, usage, exact, notifications, shown, resumed) {
+    val review = (activity as? MainActivity)?.permissionReview ?: 0
+    var shown by remember(requested, review) { mutableStateOf(emptySet<String>()) }
+    var dialog by remember(requested, review) { mutableStateOf<String?>(null) }
+    var error by remember(requested, review) { mutableStateOf(false) }
+    LaunchedEffect(enabled, connected, usage, exact, notifications, shown, resumed, requested, review) {
         if (!resumed) return@LaunchedEffect
         val serviceIssue = if (!connected) when (enabled) { true -> "reconnect"; false -> "accessibility"; null -> "unknown" } else null
         if (dialog in setOf("reconnect", "accessibility", "unknown") && dialog != serviceIssue) dialog = null
-        delay(if (!connected && enabled == true) 10_000L else 1500L)
+        delay(when {
+            !connected && enabled == true -> 10_000L
+            review > 0 || requested > 0 -> 200L
+            else -> 1500L
+        })
         val missing = listOfNotNull(
             serviceIssue,
             if (!usage) "usage" else null,

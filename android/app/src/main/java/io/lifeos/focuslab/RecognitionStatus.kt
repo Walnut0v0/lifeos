@@ -9,6 +9,10 @@ enum class RecognitionStatus(val hint: String) {
     USAGE_MISSING("未获使用情况访问权限。点此检查"),
     PREPARING("正在准备应用清单，暂未拦截");
 
+    /** Interrupt only for a confirmed missing permission during a selected task. */
+    fun needsReminder(remaining: Long, active: Boolean) =
+        remaining > 0 && !active && (this == DISABLED || this == USAGE_MISSING)
+
     companion object {
         fun resolve(connected: Boolean, enabled: Boolean?, usage: Boolean, prepared: Boolean) = when {
             !connected -> when (enabled) {
