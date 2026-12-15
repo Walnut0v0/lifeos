@@ -49,7 +49,7 @@ class SleepActivity:ComponentActivity() {
         Text(when(decision.mode) { SleepMode.NIGHT -> "今晚，早点休息";SleepMode.MORNING -> "先把早晨留给自己";SleepMode.HOLIDAY -> "假期模式";else -> "睡眠监督" },style=MaterialTheme.typography.headlineMedium)
         if(active)store.session()?.let { Text(FocusPresentation.range(it.start,it.end),style=MaterialTheme.typography.titleLarge) }
         if(decision.mode==SleepMode.MORNING) {
-            Text("普通专注白名单加微信、QQ，其余应用等到首个专注安排开始后按计划执行。当天没有专注安排时，12:00解除。")
+            Text("晨间可用白名单应用、微信和 QQ。第一条日程开始时结束晨间限制，自由安排也算。当天没有安排时，12:00 解除。")
         } else {
             Text("周一、周三23:15；其它日00:00。次晨06:00进入晨间模式。有效任务、通宵例外与假期按LifeOS安排执行。")
             if(state!=null) {

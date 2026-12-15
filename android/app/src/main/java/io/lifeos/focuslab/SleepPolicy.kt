@@ -21,8 +21,17 @@ object SleepPolicy {
         val start=if(early)date.atTime(23,15).atZone(zone) else date.plusDays(1).atStartOfDay(zone)
         return SleepNight(date,start.toInstant().toEpochMilli(),date.plusDays(1).atTime(6,0).atZone(zone).toInstant().toEpochMilli())
     }
+    fun resolvePlan(now: Long, zone: ZoneId, plan: ScheduleSnapshot?): SleepDecision {
+        val valid = plan?.takeUnless { ScheduleEngine.resolve(it, now).expired }
+        val tasks = valid?.tasks.orEmpty()
+        return resolve(now, zone,
+            focus = tasks.filter { it.mode == "focus" }.map { SleepOverride(it.start, it.end) },
+            holidays = valid?.sleepCalendar?.holidays.orEmpty(),
+            overnight = valid?.sleepCalendar?.overnight.orEmpty(),
+            free = tasks.filter { it.mode == "free" }.map { SleepOverride(it.start, it.end) })
+    }
     fun resolve(now:Long,zone:ZoneId,focus:List<SleepOverride> = emptyList(),holidays:List<SleepOverride> = emptyList(),
-        overnight:List<SleepOverride> = emptyList()):SleepDecision {
+        overnight:List<SleepOverride> = emptyList(), free:List<SleepOverride> = emptyList()):SleepDecision {
         holidays.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.HOLIDAY,it.end) }
         focus.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.PLANNED_FOCUS,it.end) }
         overnight.firstOrNull { it.contains(now) }?.let { return SleepDecision(SleepMode.OVERNIGHT_EXEMPT,it.end) }
@@ -32,7 +41,11 @@ object SleepPolicy {
         val morning=today.atTime(LocalTime.of(6,0)).atZone(zone).toInstant().toEpochMilli()
         val noon=today.atTime(12,0).atZone(zone).toInstant().toEpochMilli()
         val tomorrow=today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val first=focus.filter { it.start>=morning && it.start<tomorrow }.minOfOrNull { it.start }
+        // A scheduled free block ends morning restrictions, but cannot exempt the night.
+        // Include past blocks and blocks already in progress at 06:00.
+        val first = (focus.asSequence() + free.asSequence())
+            .filter { it.end > morning && it.start < tomorrow }
+            .minOfOrNull { maxOf(morning, it.start) }
         val end=first ?: noon
         return if(now>=morning && now<end)SleepDecision(SleepMode.MORNING,end) else SleepDecision(SleepMode.FREE)
     }

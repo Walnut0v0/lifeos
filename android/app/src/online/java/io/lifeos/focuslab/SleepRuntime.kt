@@ -42,9 +42,8 @@ object SleepRuntime {
     fun isSession(context:Context)=LabStore(context).let { it.session()?.planned==true && it.focusKey.startsWith("plan:__sleep__:") }
     fun decision(context:Context,plan:ScheduleSnapshot?=PlanRuntime.effectivePlan(context),now:Long=System.currentTimeMillis()):SleepDecision {
         if(!enabled(context))return SleepDecision(SleepMode.FREE)
-        val valid=plan?.takeIf { !ScheduleEngine.resolve(it,now).expired }
         val zone=runCatching { ZoneId.of(plan?.timezone ?: FocusExchangeV1.REPORT_ZONE) }.getOrDefault(ZoneId.of(FocusExchangeV1.REPORT_ZONE))
-        return SleepPolicy.resolve(now,zone,valid?.tasks.orEmpty().filter { it.mode=="focus" }.map { SleepOverride(it.start,it.end) },valid?.sleepCalendar?.holidays.orEmpty(),valid?.sleepCalendar?.overnight.orEmpty())
+        return SleepPolicy.resolvePlan(now, zone, plan)
     }
     fun virtualTask(context:Context,plan:ScheduleSnapshot?,now:Long):PlannedTask? {
         if(error.isNotEmpty())return null
