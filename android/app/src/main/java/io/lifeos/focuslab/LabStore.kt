@@ -12,7 +12,13 @@ class LabStore(val context: Context) {
     private val prefs = context.getSharedPreferences("lab", Context.MODE_PRIVATE)
     val isWhitelistSession: Boolean get() = prefs.getString("policy", "LAB") == "WHITELIST" && session() != null
     var whitelist: Set<String>
-        get() = IntegrationHooks.effectiveWhitelist(context,prefs.getStringSet("whitelist", emptySet())!!.toSet())
+        get() {
+            val base = prefs.getStringSet("whitelist", emptySet())!!.toSet()
+            val rules = session()?.focusPolicy
+            val taskWhitelist = rules?.whitelist(base, managedApps,
+                if (rules.allowCategories.isEmpty() && rules.denyCategories.isEmpty()) emptyMap() else AppRules(context).knownCategories)
+            return IntegrationHooks.effectiveWhitelist(context, taskWhitelist ?: base)
+        }
         set(value) {
             AppRules(context).replaceEffectiveSet(value)
         }
@@ -57,6 +63,7 @@ class LabStore(val context: Context) {
         stop("PLAN_REVISED")
         val json = JSONObject().put("start", task.start).put("end", task.end).put("manual", false)
             .put("elapsedEnd", 0).put("boot", boot()).put("duration", task.end - task.start).put("planned", true)
+        task.focusPolicy?.let { json.put("focus_policy", it.encode()) }
         check(prefs.edit().putString("session", json.toString()).putString("policy", "WHITELIST").putString("focus_key", key).putString("session_token", token).putStringSet("managed_apps", managed).commit())
         reschedule(); notice(); log("PLAN_TASK_ACTIVE")
     }
@@ -80,7 +87,8 @@ class LabStore(val context: Context) {
         prefs.getString("session", null)?.let { raw ->
             require(prefs.getString("policy", "LAB") in setOf("LAB", "WHITELIST"))
             val j = JSONObject(raw)
-            Session(j.getLong("start"), j.getLong("end"), j.getBoolean("manual"), j.getLong("elapsedEnd"), j.getInt("boot"), j.getLong("duration"), j.optBoolean("planned", false), j.optLong("pauseExtension", 0))
+            Session(j.getLong("start"), j.getLong("end"), j.getBoolean("manual"), j.getLong("elapsedEnd"), j.getInt("boot"), j.getLong("duration"), j.optBoolean("planned", false), j.optLong("pauseExtension", 0),
+                j.optJSONObject("focus_policy")?.let(TaskFocusPolicy::decode))
         }
     } catch (_: Exception) { stop("CONFIG_INVALID"); null }
     fun phase(): Phase {
@@ -113,9 +121,10 @@ class LabStore(val context: Context) {
         check(prefs.edit().putString("session", json.toString()).commit())
         reschedule(); notice()
     }
+    fun pauseLimitMillis() = session()?.focusPolicy?.pauseSeconds?.times(1000L) ?: FocusBudgetPolicy.PAUSE_LIMIT
     fun pause(duration: Long): Boolean {
         if (!isWhitelistSession || phase() != Phase.ACTIVE) return false
-        if (!FocusBudget(context).pause(focusKey, duration)) return false
+        if (!FocusBudget(context).pause(focusKey, duration, pauseLimitMillis())) return false
         syncManualPause(); IntegrationHooks.pauseChanged(context)
         FocusAccessibilityService.live?.clearOverlay("本次暂停，计时结束时间相应顺延")
         notice(); return true

@@ -3,7 +3,8 @@ package io.lifeos.focuslab
 enum class Phase { IDLE, SCHEDULED, ACTIVE, FAULT }
 data class Session(
     val start: Long, val end: Long, val manual: Boolean = false,
-    val elapsedEnd: Long = 0, val boot: Int = -1, val duration: Long = end - start, val planned: Boolean = false, val pauseExtension: Long = 0
+    val elapsedEnd: Long = 0, val boot: Int = -1, val duration: Long = end - start, val planned: Boolean = false, val pauseExtension: Long = 0,
+    val focusPolicy: TaskFocusPolicy? = null
 )
 object FocusPolicy {
     const val MAX_DURATION = 30 * 60_000L

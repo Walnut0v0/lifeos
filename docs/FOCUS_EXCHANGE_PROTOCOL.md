@@ -1,5 +1,25 @@
 # LifeOS Focus Exchange — 接口规范 v1.0
 
+## 任务白名单与暂停额度（客户端 v0.4.22 起）
+
+ChatGPT 仍通过现有发布流程写入 `Schedule!A2`。先核对 `Sync State` 中手机版本，再读取 `Focus Modes` 的手机默认规则和 `App Catalog` 中相同设备的已安装应用。根据用户要求，只给对应的普通专注任务添加可选 `focus_policy`，然后递增 revision，发布并读回完整快照。保持任务 ID、已有的其他字段和日程起止时间。
+
+```json
+{"task_id":"demo-engineering","title":"工创","start_at":"2027-01-03T09:00:00+08:00","end_at":"2027-01-03T10:30:00+08:00","focus_mode":"focus","focus_policy":{"allow_packages":["com.microsoft.emmx"],"pause_seconds":120}}
+```
+
+该例假设用户允许工创期间用 Edge 和累计暂停 120 秒。用户没有指定新额度时，保留该任务现有额度或默认 180 秒。没有单独规则的任务继承手机默认白名单。可选字段如下。
+
+| 字段 | 含义 |
+|---|---|
+| `allow_packages` / `deny_packages` | 本段按包名放行或限制，最多各 128 项 |
+| `allow_categories` / `deny_categories` | 本段按 App Catalog 的分类 ID 放行或限制 |
+| `pause_seconds` | 本段累计暂停额度，整数 0–180，0 禁止发起暂停，默认 180 |
+
+任务包名规则优先于任务分类规则，未覆盖的应用沿用默认白名单。安全保护优先于任务规则。远程规则不能将未纳入管理的系统组件加入管控。单包或分类不能同时出现在本段的允许和拒绝中。普通自由块不要附带策略。已用额度和正在进行的暂停在同一任务更新时保留，后续可用额度按新上限计算。夜间、晨间、本机补充、手动和 Windows 继续各自适用的规则。
+
+手机开启应用清单同步后，只向已授权私有交换表的 `App Catalog` 写入可从桌面启动的应用元数据。ChatGPT 应使用相同设备的 `installed=true` 行进行解析。跨设备或同名结果要用包名核对。不要改手机拥有的清单和默认规则表。新任务策略不覆盖手机默认白名单。
+
 ## 2026-12-03 可选睡眠例外扩展（客户端v0.4.16起）
 
 不改表头，仍在Schedule A2的同一完整快照中可选增加：
@@ -27,7 +47,7 @@
 | Usage Timeline | 手机 | event_id |
 | Sync State | 手机 | device_alias |
 | Change Requests | 手机 A:G；ChatGPT H:K | request_id |
-ChatGPT 可以阅读其被授权的数据、提出分类/白名单调整建议；用户在手机确认后由手机更新。安全保护规则永远由本地执行，不允许日程或远程数据关闭安全白名单、应急解除或系统控制。
+ChatGPT 可以按用户指示发布任务专用白名单与暂停额度。永久默认规则仍由手机管理。系统安全保护由本地执行。
 
 ## 3. Schedule（A1 snapshot_json；A2 唯一执行源）
 初始：
@@ -56,7 +76,7 @@ mode_id 稳定且唯一、name 为显示文字；三个数组均为字符串数�
 
 ## 5. App Catalog（A:G）
 `device_alias, app_package, app_label, category_id, category_source, installed, updated_at`
-键 device_alias+app_package；category_source=manual/system/rule/unknown（已有算法可映射到 rule）；installed 布尔。卸载标 false；重新扫描不覆盖人工分类。仅明确开启 catalog 同步才发送；不传图标二进制或应用内容。未知分类可用 unknown。ChatGPT 建议由用户确认后再调整。
+键 device_alias+app_package；category_source=manual/system/rule/unknown（已有算法可映射到 rule）；installed 布尔。卸载标 false；重新扫描不覆盖人工分类。仅明确开启 catalog 同步才发送。未知分类可用 unknown。ChatGPT 可以将分类或包名用于用户要求的任务规则。
 
 ## 6. Usage Daily（A:P）
 `device_alias, date, timezone, coverage_start, coverage_end, screen_interactive_ms, unlocked_interactive_ms, unlock_count, usage_by_app_json, usage_by_category_json, hourly_usage_json, focus_summary_json, missing_intervals_json, quality, is_final, updated_at`

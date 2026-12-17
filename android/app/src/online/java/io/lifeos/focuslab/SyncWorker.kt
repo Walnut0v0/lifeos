@@ -67,12 +67,25 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             val credentials = GoogleAuthorization.refreshed(context, saved)
             val google = if (GoogleAuthorization.isGoogle(credentials)) GoogleSheetsAdapter(context, credentials) else null
             val client: SyncAdapter = google ?: ExchangeClient(credentials)
-            val raw = client.fetchPlan()
+            val raw = try { client.fetchPlan() } catch (error: IllegalStateException) {
+                if (google == null || error.message != "UNPUBLISHED") throw error
+                null
+            }
             if (isStopped) return Result.success()
-            val changed = plans.accept(raw, credentials)
+            if (raw != null) plans.accept(raw, credentials)
             PlanRuntime.prepare(context) // Same revision may still have newly installed/uninstalled apps.
-            plans.prefs.edit().putLong("last_sync", System.currentTimeMillis()).putString("sync_status", "已同步").commit()
+            val syncStatus = if (raw == null) "已连通，计划尚未发布" else "已同步"
+            plans.prefs.edit().putLong("last_sync", System.currentTimeMillis()).putString("sync_status", syncStatus).commit()
             PlanRuntime.reconcile(context, true)
+            if (google != null && plans.prefs.getBoolean("catalog_sync", false) && !isStopped) {
+                val catalogStatus = if (runCatching { google.publishCatalog(SleepRuntime.installedApps) }.isSuccess)
+                    "应用清单已核对" else "应用清单同步失败，计划同步正常"
+                plans.prefs.edit().putString("catalog_status", catalogStatus).apply()
+            }
+            if (raw == null) {
+                runCatching { google?.syncState("UNPUBLISHED") }
+                return Result.success()
+            }
             if (plans.prefs.getBoolean("usage_enabled", false) && plans.prefs.getBoolean("usage_upload", false)) {
                 runCatching { UsageCollector.upload(context, client) }.onFailure {
                     plans.prefs.edit().putString("usage_upload_status", "统计上传失败，保留本机数据；计划已同步").apply()

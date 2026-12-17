@@ -36,6 +36,7 @@ class OnlineActivity : ComponentActivity() {
         var revision by remember { mutableIntStateOf(0) }
         var reports by remember { mutableStateOf(UsageCollector.reports(this@OnlineActivity)) }
         var preview by remember { mutableStateOf(false) }
+        var catalogPreview by remember { mutableStateOf(false) }
         var advanced by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
@@ -59,6 +60,13 @@ class OnlineActivity : ComponentActivity() {
                     copy.toString(2)
                 } ?: "启用统计后才会产生数据。")
             } }, confirmButton = { TextButton(onClick = { preview = false }) { Text("关闭") } })
+        if (catalogPreview) AlertDialog(onDismissRequest = { catalogPreview = false }, title = { Text("应用清单预览") },
+            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                val rules = AppRules(this@OnlineActivity)
+                SleepRuntime.installedApps.forEach { app ->
+                    Text("${app.name} · ${rules.classification(app).category.title}\n${app.packageName}")
+                }
+            } }, confirmButton = { TextButton(onClick = { catalogPreview = false }) { Text("关闭") } })
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { finish() }) { Text("返回计时主页") }
             Text("在线计划", style = MaterialTheme.typography.headlineSmall)
@@ -106,6 +114,23 @@ class OnlineActivity : ComponentActivity() {
             TextButton(onClick = { ChangeAccess.copy(this@OnlineActivity); message = "申请已复制，可以粘贴到你的规划对话" }) { Text("复制计划调整申请") }
             Button(onClick = { if (!ChangeAccess.open(this@OnlineActivity)) message = "没有找到ChatGPT应用。请安装后使用；浏览器入口暂不提供专注内通行。" }) { Text("打开 ChatGPT 申请调整") }
             Text("从此按钮打开时，仅ChatGPT临时允许5分钟，计时仍继续；返回LifeOS后结束临时通行。是否能发布新计划取决于你在ChatGPT配置的授权工具。")
+            if (GoogleAuthorization.isGoogle(credentials)) {
+                HorizontalDivider()
+                Text("应用清单与专注规则", style = MaterialTheme.typography.titleLarge)
+                Row {
+                    Checkbox(plans.prefs.getBoolean("catalog_sync", false), { checked ->
+                        plans.prefs.edit().remove("catalog_status").apply()
+                        setting("catalog_sync", checked)
+                        if (checked) SyncWork.request(this@OnlineActivity, true)
+                    })
+                    Text("同步应用清单到当前 Google 交换表")
+                }
+                Text("发送可从桌面启动的应用名称、包名、分类、分类来源和安装状态。关闭后停止上传。已上传的列表可在私有表的 App Catalog 中删除。")
+                TextButton(onClick = { catalogPreview = true }) { Text("预览应用清单") }
+                if (plans.prefs.getBoolean("catalog_sync", false))
+                    Text(plans.prefs.getString("catalog_status", "等待同步").orEmpty())
+                Text("ChatGPT 发布的任务可以调整本段白名单与暂停额度。手机默认规则可以在分类与白名单中修改。")
+            }
             HorizontalDivider()
             Text("全天手机使用统计", style = MaterialTheme.typography.titleLarge)
             val enabled = plans.prefs.getBoolean("usage_enabled", false)

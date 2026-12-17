@@ -15,11 +15,11 @@ class FocusBudget(context: Context) {
         prefs.getLong("used", 0), prefs.getLong("reserved", 0), prefs.getLong("began", 0), prefs.getInt("boot", -1))
     fun pauseRemaining(key: String, now: Long = SystemClock.elapsedRealtime()) = state(key).remaining(now, boot)
     fun used(key: String) = state(key).consumed(SystemClock.elapsedRealtime(), boot)
-    fun remaining(key: String) = (FocusBudgetPolicy.PAUSE_LIMIT - used(key)).coerceAtLeast(0)
+    fun remaining(key: String, limit: Long = FocusBudgetPolicy.PAUSE_LIMIT) = (limit - used(key)).coerceAtLeast(0)
     private fun save(key: String, state: PauseState) = prefs.edit().putString("pause_key", key)
         .putLong("used", state.used).putLong("reserved", state.reserved).putLong("began", state.began).putInt("boot", state.boot).commit()
-    fun pause(key: String, duration: Long): Boolean = synchronized(lock) {
-        val next = state(key).reserve(duration, SystemClock.elapsedRealtime(), boot) ?: return@synchronized false
+    fun pause(key: String, duration: Long, limit: Long = FocusBudgetPolicy.PAUSE_LIMIT): Boolean = synchronized(lock) {
+        val next = state(key).reserve(duration, SystemClock.elapsedRealtime(), boot, limit) ?: return@synchronized false
         save(key, next)
     }
     fun resume(key: String) = synchronized(lock) {

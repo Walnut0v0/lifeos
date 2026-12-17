@@ -10,8 +10,8 @@ android {
         applicationId = "io.lifeos.focuslab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 52
-        versionName = "0.4.21-alpha"
+        versionCode = 53
+        versionName = "0.4.22-alpha"
     }
     flavorDimensions += "connectivity"
     productFlavors {

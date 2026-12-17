@@ -3,10 +3,10 @@ package io.lifeos.focuslab
 data class PauseState(val used: Long = 0, val reserved: Long = 0, val began: Long = 0, val boot: Int = -1) {
     fun remaining(now: Long, currentBoot: Int) = if (boot >= 0 && currentBoot == boot) (began + reserved - now).coerceIn(0, reserved) else 0
     fun consumed(now: Long, currentBoot: Int) = (used + reserved - remaining(now, currentBoot)).coerceIn(0, FocusBudgetPolicy.PAUSE_LIMIT)
-    fun reserve(duration: Long, now: Long, currentBoot: Int): PauseState? {
+    fun reserve(duration: Long, now: Long, currentBoot: Int, limit: Long = FocusBudgetPolicy.PAUSE_LIMIT): PauseState? {
         if (currentBoot < 0 || remaining(now, currentBoot) > 0) return null
         val spent = consumed(now, currentBoot)
-        val grant = minOf(duration, FocusBudgetPolicy.PAUSE_LIMIT - spent)
+        val grant = minOf(duration, limit.coerceIn(0, FocusBudgetPolicy.PAUSE_LIMIT) - spent)
         return if (grant > 0) PauseState(spent, grant, now, currentBoot) else null
     }
     fun resume(now: Long, currentBoot: Int) = copy(used = consumed(now, currentBoot), reserved = 0)

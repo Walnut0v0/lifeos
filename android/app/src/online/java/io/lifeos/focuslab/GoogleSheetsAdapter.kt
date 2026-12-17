@@ -72,6 +72,50 @@ class GoogleSheetsAdapter(private val context: Context, private val credentials:
         val actual = read(range)
         require(values.indices.all { FocusExchangeV1.sameRow(values[it], actual.optJSONArray(it) ?: JSONArray()) }) { "WRITE_VERIFY_FAILED" }
     }
+    private fun catalogAllowed() = prefs.getBoolean("catalog_sync", false) &&
+        SyncConfig(context).read()?.endpoint == credentials.endpoint
+
+    fun publishCatalog(apps: List<LabApp>) {
+        if (!catalogAllowed()) return
+        verify()
+        val grid = grids.getValue("App Catalog")
+        val rules = AppRules(context)
+        val installed = apps.map { app ->
+            val classification = rules.classification(app)
+            val source = when (classification.source) {
+                ClassificationSource.USER -> "manual"
+                ClassificationSource.ANDROID -> "system"
+                ClassificationSource.PACKAGE, ClassificationSource.KEYWORD -> "rule"
+                ClassificationSource.UNKNOWN -> "unknown"
+            }
+            AppCatalogExchange.Entry(app.packageName, app.name.take(200), FocusExchangeV1.category(classification.category), source)
+        }
+        // Read raw values so literal names starting with '=' remain literal on read-back.
+        val existing = request("/values/${encode("'App Catalog'!A2:G")}?valueRenderOption=UNFORMATTED_VALUE")
+            .optJSONArray("values") ?: JSONArray()
+        val updates = AppCatalogExchange.updates(alias, existing, installed, Instant.now().toString())
+        val last = updates.maxOfOrNull { it.row } ?: return
+        if (!catalogAllowed()) return
+        if (last > grid.rows) {
+            request(":batchUpdate", JSONObject().put("requests", JSONArray().put(JSONObject()
+                .put("appendDimension", JSONObject().put("sheetId", grid.id).put("dimension", "ROWS").put("length", last - grid.rows)))))
+            grid.rows = last
+        }
+        updates.chunked(100).forEach { batch ->
+            if (!catalogAllowed()) return
+            val ranges = batch.map { "'App Catalog'!A${it.row}:G${it.row}" }
+            val data = JSONArray(batch.zip(ranges).map { (update, range) ->
+                JSONObject().put("range", range).put("values", JSONArray(listOf(update.values)))
+            })
+            request("/values:batchUpdate", JSONObject().put("valueInputOption", "RAW").put("data", data))
+            val actual = request("/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&" +
+                ranges.joinToString("&") { "ranges=${encode(it)}" }).getJSONArray("valueRanges")
+            require(actual.length() == batch.size && batch.indices.all { i ->
+                val row = actual.getJSONObject(i).optJSONArray("values")?.optJSONArray(0) ?: JSONArray()
+                FocusExchangeV1.sameRow(batch[i].values, row)
+            }) { "WRITE_VERIFY_FAILED" }
+        }
+    }
     private fun upsert(tab: String, row: List<Any>, keyColumns: Int) {
         verify()
         val grid = grids.getValue(tab)
@@ -135,7 +179,7 @@ class GoogleSheetsAdapter(private val context: Context, private val credentials:
         val status = when { code == "UNPUBLISHED" -> "uninitialized"; code == "AUTH_REQUIRED" -> "auth_required"; code.isNotEmpty() -> "error"; else -> "ok" }
         val row = listOf(alias, BuildConfig.VERSION_NAME, Instant.now().toString(), at("last_sync"), plans.load()?.revision ?: 0L,
             task?.id ?: "", state, if (usageGranted(context)) "granted" else "denied", at("last_usage_upload"),
-            prefs.getBoolean("usage_upload", false), false, false, status, code, Instant.now().toString())
+            prefs.getBoolean("usage_upload", false), false, prefs.getBoolean("catalog_sync", false), status, code, Instant.now().toString())
         upsert("Sync State", row, 1)
     }
     override fun uploadSummary(body: String) {

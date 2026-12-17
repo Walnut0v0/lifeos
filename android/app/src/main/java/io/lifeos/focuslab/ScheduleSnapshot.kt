@@ -2,7 +2,8 @@ package io.lifeos.focuslab
 
 import java.time.ZoneId
 
-data class PlannedTask(val id: String, val title: String, val start: Long, val end: Long, val mode: String)
+data class PlannedTask(val id: String, val title: String, val start: Long, val end: Long, val mode: String,
+                       val focusPolicy: TaskFocusPolicy? = null)
 data class SleepCalendar(val holidays:List<SleepOverride> = emptyList(),val overnight:List<SleepOverride> = emptyList())
 data class ScheduleSnapshot(val revision: Long, val generatedAt: Long, val timezone: String, val validUntil: Long, val tasks: List<PlannedTask>,val sleepCalendar:SleepCalendar = SleepCalendar())
 data class ScheduleDecision(val task: PlannedTask?, val nextBoundary: Long?, val expired: Boolean, val unknownMode: Boolean) {
@@ -24,6 +25,7 @@ object ScheduleEngine {
             require(it.start > 0 && it.end > it.start && it.end - it.start <= MAX_TASK)
             require(it.start >= plan.generatedAt - MAX_HORIZON && it.end <= plan.validUntil)
             require(it.start >= previousEnd) { "Overlapping tasks" }
+            require(it.focusPolicy == null || it.mode == "focus")
             previousEnd = it.end
         }
     }

@@ -98,7 +98,8 @@ object PlanRuntime {
             }
             if (selected != null && connected) {
                 val managed = plans.prefs.getStringSet("prepared_managed", emptySet())!!.toSet()
-                if (store.focusKey != EffectiveSchedule.key(selected) || session?.planned != true || session.start != selected.start || session.end != selected.end || store.phase() != Phase.ACTIVE) {
+                if (store.focusKey != EffectiveSchedule.key(selected) || session?.planned != true || session.start != selected.start ||
+                    session.end != selected.end || session.focusPolicy != selected.focusPolicy || store.phase() != Phase.ACTIVE) {
                     store.applyPlannedTask(selected, managed)
                 } else store.updateManagedApps(managed)
             } else if (session?.planned == true) store.stop(if (selected != null && !connected) "PLAN_PERMISSION_LOST" else "PLAN_BOUNDARY")

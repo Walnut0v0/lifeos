@@ -28,7 +28,8 @@ class SyncConfig(private val context: Context) {
         require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null)
         require(token.length in 24..512 && token.none { it.isWhitespace() })
         val sourceChanged = read()?.endpoint != uri.toString()
-        if (sourceChanged) PlanStore(context).prefs.edit().putBoolean("usage_upload", false).putBoolean("usage_details_upload", false).commit()
+        if (sourceChanged) PlanStore(context).prefs.edit().putBoolean("usage_upload", false).putBoolean("usage_details_upload", false)
+            .putBoolean("catalog_sync", false).remove("catalog_status").commit()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val raw = JSONObject().put("endpoint", uri.toString()).put("token", token).toString().toByteArray()
         val data = cipher.iv + cipher.doFinal(raw)
@@ -41,5 +42,8 @@ class SyncConfig(private val context: Context) {
         val json = JSONObject(String(cipher.doFinal(data.copyOfRange(12, data.size)), Charsets.UTF_8))
         SyncCredentials(json.getString("endpoint"), json.getString("token"))
     }.getOrNull()
-    fun clear() { prefs.edit().clear().commit() }
+    fun clear() {
+        prefs.edit().clear().commit()
+        PlanStore(context).prefs.edit().putBoolean("catalog_sync", false).remove("catalog_status").commit()
+    }
 }

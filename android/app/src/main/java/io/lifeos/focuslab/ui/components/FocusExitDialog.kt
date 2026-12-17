@@ -15,7 +15,8 @@ import io.lifeos.focuslab.*
     var reason by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     val budget = remember(activity) { FocusBudget(activity) }
-    val available = remember(pulse) { budget.remaining(store.focusKey) }
+    val limit = remember(pulse) { store.pauseLimitMillis() }
+    val available = remember(pulse) { budget.remaining(store.focusKey, limit) }
     val pauseLeft = remember(pulse) { budget.pauseRemaining(store.focusKey) }
     val exits = remember(pulse) { budget.exitsRemaining() }
     val length = FocusBudgetPolicy.reasonLength(reason)
@@ -24,7 +25,7 @@ import io.lifeos.focuslab.*
     }
     AlertDialog(onDismissRequest = onClose, title = { Text("暂停与结束申请") },
         text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("每段累计最多暂停 3 分钟。本段结束顺延，下一段到点优先。")
+            Text("本段累计最多暂停 ${limit / 1000} 秒。下一段到点优先。")
             Text("本段剩余暂停额度：${(available + 999) / 1000} 秒")
             Button(enabled = pauseLeft > 0 || available > 0, onClick = {
                 if (store.exitToken != token) { onClose(); return@Button }

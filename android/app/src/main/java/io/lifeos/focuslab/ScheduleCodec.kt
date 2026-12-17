@@ -30,7 +30,8 @@ object ScheduleCodec {
         }
         return ScheduleSnapshot(integer(json, "revision"), timestamp(string(json, "generated_at")), string(json, "timezone"), timestamp(string(json, "valid_until")),
             (0 until array.length()).map { i -> array.getJSONObject(i).let {
-                PlannedTask(string(it, "task_id"), if (it.has("title")) string(it, "title") else "", timestamp(string(it, "start_at")), timestamp(string(it, "end_at")), string(it, "focus_mode"))
+                PlannedTask(string(it, "task_id"), if (it.has("title")) string(it, "title") else "", timestamp(string(it, "start_at")), timestamp(string(it, "end_at")), string(it, "focus_mode"),
+                    if (it.has("focus_policy")) TaskFocusPolicy.decode(it.getJSONObject("focus_policy")) else null)
             } }.sortedBy { it.start },SleepCalendar(overrides("holidays"),overrides("overnight_exemptions"))).also { ScheduleEngine.validate(it) }
     }
     fun encode(plan: ScheduleSnapshot): String = JSONObject().put("schema_version", 1).put("revision", plan.revision)
@@ -38,6 +39,7 @@ object ScheduleCodec {
         .put("valid_until", Instant.ofEpochMilli(plan.validUntil).toString()).put("tasks", JSONArray(plan.tasks.map {
             JSONObject().put("task_id", it.id).put("title", it.title).put("start_at", Instant.ofEpochMilli(it.start).toString())
                 .put("end_at", Instant.ofEpochMilli(it.end).toString()).put("focus_mode", it.mode)
+                .apply { it.focusPolicy?.let { policy -> put("focus_policy", policy.encode()) } }
         })).apply {
             if(plan.sleepCalendar!=SleepCalendar()) {
                 fun values(rows:List<SleepOverride>)=JSONArray(rows.map { JSONObject().put("start_at",Instant.ofEpochMilli(it.start).toString()).put("end_at",Instant.ofEpochMilli(it.end).toString()) })
