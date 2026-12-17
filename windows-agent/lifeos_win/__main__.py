@@ -6,7 +6,7 @@ import time
 import sys
 from .core import accept, validate, decision, Engine, instant
 from .platform import atomic, read, doctor, ColdTurkeyAdapter, SingleInstance
-from .google import OAuth, SheetsSource, configure_proxy
+from .google import AuthorizationRequired, OAuth, SheetsSource, configure_proxy
 from .startup import boot_signature, recover_boot
 
 
@@ -22,6 +22,7 @@ def main():
     parser.add_argument('--home', type=Path, default=Path(os.environ.get('LOCALAPPDATA', '.'))/'LifeOSWindows')
     parser.add_argument('--plan', type=Path)
     parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--url', action='store_true', help='仅 login：打印链接，手动选择浏览器')
     parser.add_argument('--at', help='仅dry-run：带时区的模拟时刻，不改变系统时钟')
     args = parser.parse_args()
     home = args.home
@@ -40,7 +41,8 @@ def main():
         print('授权可读取账号有权访问的所有Sheets；代码只读取指定表的Schedule/Focus Modes A2。不是文件级权限。')
         if input('已审阅并同意此只读范围？输入 READONLY：') != 'READONLY':
             return
-        OAuth(home/'desktop-client.json', home/'oauth.dpapi.json').login()
+        show = (lambda url: print(url, flush=True)) if args.url else None
+        OAuth(home/'desktop-client.json', home/'oauth.dpapi.json').login(open_url=show)
         print('已保存到当前Windows用户DPAPI。')
         return
     if args.action == 'run' and not execution_enabled(cfg, args.execute):
@@ -73,9 +75,19 @@ def main():
             atomic(home/'boot.json',{'signature':signature})
         engine = Engine(state, lambda s: atomic(home/'state.json', s), native, cfg['mapping'], known)
         poll, failures, displayed = 0, 0, None
+        last_credential_stamp = None
         try:
             while True:
-                now, mono = time.time(), time.monotonic()
+                mono = time.monotonic()
+                try:
+                    credential_stamp = source.oauth.path.stat().st_mtime_ns
+                except OSError:
+                    credential_stamp = None
+                if credential_stamp != last_credential_stamp:
+                    # A new consent must take effect even during a sync backoff.
+                    last_credential_stamp = credential_stamp
+                    source.oauth.cached_access = None
+                    poll, failures = 0, 0
                 server_time = None
                 if mono >= poll:
                     try:
@@ -88,9 +100,12 @@ def main():
                         state['sync_status'] = 'ok'
                         # Only this tick's validated, accepted, durably cached response.
                         server_time = source.server_time
+                    except AuthorizationRequired:
+                        failures = min(failures+1, 8)
+                        state['sync_status'] = 'authorization_required'
                     except Exception:
                         failures = min(failures+1, 8)
-                        state['sync_status'] = 'unavailable_or_auth_required_cached_plan_only'
+                        state['sync_status'] = 'sync_unavailable'
                     poll = time.monotonic()+min(900, 30*2**failures)
                 # Recompute AFTER network waits. Never dispatch with stale pre-request time.
                 engine.tick(plan, time.time(), time.monotonic(), server_time=server_time)

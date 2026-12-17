@@ -64,6 +64,8 @@ doctor只读取指定程序存在性及文件版本；Free/Pro、组内容、扩
 
 后续联调补充（2026-12-08）：用户已提供独立Desktop客户端并本人授权，已读取原交换表两格；当时缓存计划已过期，正确放行。真实内容仅存用户私有目录，不进入仓库。若本机代理绕过规则导致Sheets直连超时，可在私有config.json增加`"proxy_url":"http://127.0.0.1:端口"`，使用用户已有本地HTTP代理的HTTPS CONNECT；不改全局代理，不接受外部代理或带账号密码URL，不跳过TLS校验。
 
+如果界面显示 Google 授权已失效，在 Windows 代理目录运行 `python -m lifeos_win login --url`，输入 `READONLY`，并在常用浏览器打开打印的链接。用有权访问交换表的账号同意只读授权。后台会检测到新凭证并立即同步。授权失效期间，只执行仍有效的现有缓存。Google Cloud 中外部应用处于 [Testing 状态](https://developers.google.com/identity/protocols/oauth2#expiration)时，Sheets 刷新凭证通常七天到期。若确实处于 Testing，核对发布设置前由用户决定是否调整。
+
 现有bridge只有phone/planner两个具有额外读写能力的角色，不能当作最小权限Windows只读凭证直接复用。本轮实现独立Sheets只读源，不改bridge或真实自动化。
 
 ## 正式执行、停止和卸载

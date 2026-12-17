@@ -183,6 +183,27 @@ class SchedulerTests(unittest.TestCase):
 
 
 class WindowsAndSourceTests(unittest.TestCase):
+    def test_missing_or_expired_refresh_grant_is_actionable(self):
+        import io
+        from urllib.error import HTTPError
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            atomic(path/'client.json', {'installed': {'client_id': 'test', 'client_secret': 'test'}})
+            auth = OAuth(path/'client.json', path/'token.json')
+            from lifeos_win.google import AuthorizationRequired
+            with self.assertRaises(AuthorizationRequired):
+                auth.access_token()
+            auth.save({'refresh_token': 'fake'})
+            for status, body, expected in [
+                (400, b'{"error":"invalid_grant"}', AuthorizationRequired),
+                (400, b'invalid error body', HTTPError),
+                (503, b'{"error":"invalid_grant"}', HTTPError),
+            ]:
+                with patch('lifeos_win.google.request', side_effect=HTTPError(
+                        'https://oauth2.googleapis.com/token', status, '', {}, io.BytesIO(body))):
+                    with self.assertRaises(expected):
+                        auth.access_token()
+
     def test_https_response_date_is_optional_and_never_reused(self):
         from lifeos_win.google import trusted_date
         from email.utils import formatdate

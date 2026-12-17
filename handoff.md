@@ -1,4 +1,8 @@
 # 项目交接
+## 2026-12-17 Windows 日程同步
+
+确认 Google 刷新凭证收到 `invalid_grant`，后台能持续运行但日程过期。现已部署区分授权失败与其余同步故障的版本。本人可用 `python -m lifeos_win login --url` 在常用浏览器授权。重新授权才可读回实时日程，实际网站效果需独立确认。
+
 
 ## 2026-12-10 — 后台console闪窗修复
 用户反馈黑色窗口闪现，定位到pythonw子进程tasklist/wevtutil/schtasks/whoami及CLI派发缺少无窗口标志。统一通过platform.no_console设置CREATE_NO_WINDOW，保持shell=False及管道输出，不隐藏任务/厂商GUI、不改权限。36项本机测试通过，含真实GetConsoleWindow空句柄及调用回归。已受控更新仅本程序后台，单实例/新心跳验证，前后native命令事件和锁截止时间一致，无重复start。未读取屏幕/其它窗口内容或改变真实日程。原网页实际健康状态仍unknown/degraded的记录不被本轮改写成通过，保留旧缺口。

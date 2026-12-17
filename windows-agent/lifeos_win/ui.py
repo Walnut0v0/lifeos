@@ -68,6 +68,10 @@ def main():
                 mode+='，旧拦截预计 '+time.strftime('%H:%M',time.localtime(state['lock_until_estimated']))+' 到期。'
             elif state.get('pending') and state.get('command_status')=='command_accepted':
                 mode+='，已发拦截指令。\n网页效果尚未核实。'
+            if state.get('sync_status') == 'authorization_required':
+                mode += '\nGoogle 授权已失效。重新授权后会自动同步。'
+            elif state.get('sync_status') == 'sync_unavailable':
+                mode += '\n暂时无法同步 Google 日程。'
             detail.set(mode+'\n关闭这个界面，后台仍会继续。'+('' if tray.available else '\n托盘暂不可用，可从桌面再次打开。'))
             try:
                 while True:

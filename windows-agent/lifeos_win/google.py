@@ -8,6 +8,7 @@ import json
 import secrets
 import time
 from urllib.parse import urlencode, urlparse, parse_qs
+from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 import re
 import webbrowser
@@ -15,6 +16,20 @@ from .platform import atomic, read
 
 SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly'
 EXPLICIT_PROXY = None
+
+
+class AuthorizationRequired(Exception):
+    """Google rejected the stored refresh grant, or it has not been saved yet."""
+
+
+def rejected_refresh_grant(error):
+    if error.code != 400:
+        return False
+    try:
+        payload = json.loads(error.read(4096))
+        return isinstance(payload, dict) and payload.get('error') == 'invalid_grant'
+    except (OSError, ValueError):
+        return False
 
 
 def configure_proxy(url=None):
@@ -99,7 +114,7 @@ class OAuth:
     def load(self):
         return json.loads(protect(base64.b64decode(read(self.path)['dpapi']), True))
 
-    def login(self):
+    def login(self, open_url=None):
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         result = {}
@@ -121,7 +136,7 @@ class OAuth:
             client_id=self.client['client_id'], redirect_uri=redirect, response_type='code', scope=SCOPE,
             access_type='offline', prompt='consent', state=state, code_challenge=challenge, code_challenge_method='S256'))
         try:
-            webbrowser.open(url)
+            (open_url or webbrowser.open)(url)
             deadline = time.monotonic()+180
             server.timeout = 1
             while not result and time.monotonic() < deadline:
@@ -139,9 +154,17 @@ class OAuth:
     def access_token(self):
         if self.cached_access and time.monotonic() < self.access_until:
             return self.cached_access
+        if not self.path.is_file():
+            raise AuthorizationRequired()
         stored = self.load()
-        tokens = request('https://oauth2.googleapis.com/token', dict(self.client,
-            refresh_token=stored['refresh_token'], grant_type='refresh_token'))
+        try:
+            tokens = request('https://oauth2.googleapis.com/token', dict(self.client,
+                refresh_token=stored['refresh_token'], grant_type='refresh_token'))
+        except HTTPError as error:
+            with error:
+                if rejected_refresh_grant(error):
+                    raise AuthorizationRequired() from None
+            raise
         if tokens.get('scope', SCOPE) != SCOPE:
             raise ValueError('SCOPE')
         self.cached_access = tokens['access_token']
