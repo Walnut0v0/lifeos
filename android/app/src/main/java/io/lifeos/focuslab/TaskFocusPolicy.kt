@@ -9,10 +9,10 @@ data class TaskFocusPolicy(
     val denyPackages: Set<String> = emptySet(),
     val allowCategories: Set<String> = emptySet(),
     val denyCategories: Set<String> = emptySet(),
-    val pauseSeconds: Int = 180
+    val pauseSeconds: Int = FocusBudgetPolicy.DEFAULT_PAUSE_SECONDS
 ) {
     init {
-        require(pauseSeconds in 0..180 && allowPackages.intersect(denyPackages).isEmpty() &&
+        require(pauseSeconds in 0..FocusBudgetPolicy.MAX_TASK_PAUSE_SECONDS && allowPackages.intersect(denyPackages).isEmpty() &&
             allowCategories.intersect(denyCategories).isEmpty())
     }
 
@@ -55,7 +55,7 @@ data class TaskFocusPolicy(
                 }.toSet().also { require(it.size == array.length()) }
             }
             val pauseSeconds = if (value.has("pause_seconds")) value.get("pause_seconds") as? Int
-                ?: error("INVALID_FOCUS_POLICY") else 180
+                ?: error("INVALID_FOCUS_POLICY") else FocusBudgetPolicy.DEFAULT_PAUSE_SECONDS
             return TaskFocusPolicy(
                 set("allow_packages") { it.length <= 160 && packagePattern.matches(it) },
                 set("deny_packages") { it.length <= 160 && packagePattern.matches(it) },

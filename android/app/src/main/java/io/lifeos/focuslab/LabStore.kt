@@ -113,7 +113,7 @@ class LabStore(val context: Context) {
     }
     fun syncManualPause() {
         val s = session()?.takeIf { it.manual && isWhitelistSession } ?: return
-        val extension = FocusBudget(context).extension(focusKey)
+        val extension = FocusBudget(context).extension(focusKey).coerceAtMost(FocusBudgetPolicy.PAUSE_LIMIT)
         val delta = extension - s.pauseExtension
         if (delta == 0L) return
         val json = JSONObject(prefs.getString("session", null)!!)

@@ -105,7 +105,7 @@ class DebugReceiver : BroadcastReceiver() {
                     resultData = try {
                         val json = org.json.JSONObject().put("phase", store.phase().name)
                             .put("paused", store.paused).put("pause_remaining_ms", FocusBudget(context).pauseRemaining(store.focusKey))
-                            .put("pause_allowance_ms", FocusBudget(context).remaining(store.focusKey)).put("reason_exits_remaining", FocusBudget(context).exitsRemaining())
+                            .put("pause_allowance_ms", FocusBudget(context).remaining(store.focusKey, store.pauseLimitMillis())).put("reason_exits_remaining", FocusBudget(context).exitsRemaining())
                             .put("planned", store.session()?.planned == true).put("last_stop", store.lastStopCode)
                             .put("connected", FocusAccessibilityService.live != null)
                             .put("accessibility_enabled", FocusPermissions.accessibilityEnabled(context))

@@ -37,6 +37,18 @@ class FocusBudgetTest {
         assertNull(recreated.reserve(180_000, 100, 5))
         assertNull(PauseState().reserve(1000, 0, -1))
     }
+    @Test fun tenMinuteTaskTracksMoreThanThreeMinutesAlreadySpent() {
+        val cap = FocusBudgetPolicy.MAX_TASK_PAUSE_LIMIT
+        val first = PauseState().reserve(cap, 1000, 4, cap)!!
+        assertEquals(600_000, first.reserved)
+        val resumed = first.resume(241_000, 4)
+        assertEquals(240_000, resumed.used)
+        assertNull(resumed.reserve(cap, 250_000, 4, FocusBudgetPolicy.PAUSE_LIMIT))
+        val second = resumed.reserve(cap, 250_000, 4, cap)!!
+        assertEquals(360_000, second.reserved)
+        assertEquals(600_000, second.consumed(1, 5))
+        assertNull(second.reserve(cap, 610_000, 4, cap))
+    }
     @Test fun manualFocusOnlyHandsOffAfterItsOwnExplicitRequestAndNewValidFreePlan() {
         assertTrue(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "one", 2, 1, true, false))
         assertFalse(FocusBudgetPolicy.acceptsManualHandoff(true, "one", "one", 1, 1, true, false))
@@ -65,9 +77,23 @@ class FocusBudgetTest {
         val effective = EffectiveSchedule.apply(plan(listOf(first, free))) { 180_000 }!!
         assertEquals(first.end, effective.tasks[0].end)
         assertNull(ScheduleEngine.resolve(effective, free.start).task)
-        assertEquals(first.end + 180_000, EffectiveSchedule.apply(plan(listOf(first))) { 999_999 }!!.tasks[0].end)
+        val local = first.copy(id = "${LocalFocusPolicy.PREFIX}demo")
+        assertEquals(local.end + 180_000, EffectiveSchedule.apply(plan(listOf(local))) { 999_999 }!!.tasks[0].end)
         assertEquals(first.end + 1000, FocusBudgetPolicy.extendedEnd(first.start, first.end, 180_000, null, first.end + 1000))
         assertEquals(start + ScheduleEngine.MAX_TASK, FocusBudgetPolicy.extendedEnd(start, start + ScheduleEngine.MAX_TASK, 180_000, null, Long.MAX_VALUE))
+    }
+    @Test fun publishedPauseExtendsUpToTenMinutesButStopsAtFreeOrExpiry() {
+        val task = first.copy(focusPolicy = TaskFocusPolicy(pauseSeconds = 600))
+        val laterFree = first.copy(id = "free", mode = "free", start = first.end + 420_000, end = first.end + 500_000)
+        val cap = EffectiveSchedule.apply(plan(listOf(task))) { 900_000 }!!
+        assertEquals(first.end + 600_000, cap.tasks.first().end)
+        val withFree = EffectiveSchedule.apply(plan(listOf(task, laterFree))) { 600_000 }!!
+        assertEquals(laterFree.start, withFree.tasks.first().end)
+        assertNull(ScheduleEngine.resolve(withFree, laterFree.start).task)
+        // The publisher lowered this task's quota after the original grant was recorded.
+        val revised = task.copy(focusPolicy = TaskFocusPolicy(pauseSeconds = 180))
+        val withExpiry = EffectiveSchedule.apply(plan(listOf(revised)).copy(validUntil = first.end + 500_000)) { 600_000 }!!
+        assertEquals(first.end + 500_000, withExpiry.tasks.first().end)
     }
     @Test fun manualExtensionRequiresBoundedMetadataAndStillExpiresMonotonically() {
         val total = FocusPolicy.MAX_DURATION + 180_000

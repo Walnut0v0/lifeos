@@ -10,7 +10,8 @@ class FocusBudget(context: Context) {
     private val boot = LabStore(context).boot()
     companion object { private val lock = Any() }
     private fun same(key: String) = prefs.getString("pause_key", "") == key
-    fun extension(key: String): Long = if (same(key)) (prefs.getLong("used", 0) + prefs.getLong("reserved", 0)).coerceIn(0, FocusBudgetPolicy.PAUSE_LIMIT) else 0
+    fun extension(key: String): Long = if (same(key))
+        (prefs.getLong("used", 0) + prefs.getLong("reserved", 0)).coerceIn(0, FocusBudgetPolicy.MAX_TASK_PAUSE_LIMIT) else 0
     private fun state(key: String) = if (!same(key)) PauseState() else PauseState(
         prefs.getLong("used", 0), prefs.getLong("reserved", 0), prefs.getLong("began", 0), prefs.getInt("boot", -1))
     fun pauseRemaining(key: String, now: Long = SystemClock.elapsedRealtime()) = state(key).remaining(now, boot)

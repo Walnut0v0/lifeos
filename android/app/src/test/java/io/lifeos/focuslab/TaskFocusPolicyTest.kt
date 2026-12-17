@@ -19,7 +19,7 @@ class TaskFocusPolicyTest {
     @Test fun roundTripAndRevisionChecksIncludePolicyAndBudget() {
         val start = 1_800_000_000_000L
         val task = PlannedTask("demo", "", start, start + 60_000, "focus",
-            TaskFocusPolicy(allowPackages = setOf("demo.edge"), pauseSeconds = 0))
+            TaskFocusPolicy(allowPackages = setOf("demo.edge"), pauseSeconds = 600))
         val schedule = ScheduleSnapshot(1, start, "Asia/Singapore", start + 120_000, listOf(task))
         assertEquals(schedule, ScheduleCodec.decode(ScheduleCodec.encode(schedule)))
         val changed = schedule.copy(tasks = listOf(task.copy(focusPolicy = TaskFocusPolicy(pauseSeconds = 25))))
@@ -28,8 +28,11 @@ class TaskFocusPolicyTest {
     }
 
     @Test fun rejectsAmbiguousPoliciesAndInvalidLimits() {
+        assertEquals(180, TaskFocusPolicy.decode(JSONObject()).pauseSeconds)
+        assertEquals(0, TaskFocusPolicy.decode(JSONObject("""{"pause_seconds":0}""")).pauseSeconds)
+        assertEquals(600, TaskFocusPolicy.decode(JSONObject("""{"pause_seconds":600}""")).pauseSeconds)
         listOf(
-            """{"pause_seconds":-1}""", """{"pause_seconds":181}""", """{"pause_seconds":"9"}""",
+            """{"pause_seconds":-1}""", """{"pause_seconds":601}""", """{"pause_seconds":"9"}""",
             """{"allow_packages":["demo.edge"],"deny_packages":["demo.edge"]}""",
             """{"allow_categories":["nonexistent"]}"""
         ).forEach { raw -> assertTrue(runCatching { TaskFocusPolicy.decode(JSONObject(raw)) }.isFailure) }

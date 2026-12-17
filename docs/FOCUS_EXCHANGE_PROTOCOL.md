@@ -5,16 +5,16 @@
 ChatGPT 仍通过现有发布流程写入 `Schedule!A2`。先核对 `Sync State` 中手机版本，再读取 `Focus Modes` 的手机默认规则和 `App Catalog` 中相同设备的已安装应用。根据用户要求，只给对应的普通专注任务添加可选 `focus_policy`，然后递增 revision，发布并读回完整快照。保持任务 ID、已有的其他字段和日程起止时间。
 
 ```json
-{"task_id":"demo-engineering","title":"工创","start_at":"2027-01-03T09:00:00+08:00","end_at":"2027-01-03T10:30:00+08:00","focus_mode":"focus","focus_policy":{"allow_packages":["com.microsoft.emmx"],"pause_seconds":120}}
+{"task_id":"demo-engineering","title":"工创","start_at":"2027-01-03T09:00:00+08:00","end_at":"2027-01-03T10:30:00+08:00","focus_mode":"focus","focus_policy":{"allow_packages":["com.microsoft.emmx"],"pause_seconds":600}}
 ```
 
-该例假设用户允许工创期间用 Edge 和累计暂停 120 秒。用户没有指定新额度时，保留该任务现有额度或默认 180 秒。没有单独规则的任务继承手机默认白名单。可选字段如下。
+该例假设用户允许工创期间用 Edge 和累计暂停 10 分钟。发布超过 180 秒的额度前，核对手机已升级到 v0.4.23 或更新版本。用户没有指定新额度时，保留该任务现有额度或默认 180 秒。没有单独规则的任务继承手机默认白名单。
 
 | 字段 | 含义 |
 |---|---|
 | `allow_packages` / `deny_packages` | 本段按包名放行或限制，最多各 128 项 |
 | `allow_categories` / `deny_categories` | 本段按 App Catalog 的分类 ID 放行或限制 |
-| `pause_seconds` | 本段累计暂停额度，整数 0–180，0 禁止发起暂停，默认 180 |
+| `pause_seconds` | 本段累计暂停额度，整数 0–600，0 禁止发起暂停，默认 180。v0.4.22 最多 180 秒。 |
 
 任务包名规则优先于任务分类规则，未覆盖的应用沿用默认白名单。安全保护优先于任务规则。远程规则不能将未纳入管理的系统组件加入管控。单包或分类不能同时出现在本段的允许和拒绝中。普通自由块不要附带策略。已用额度和正在进行的暂停在同一任务更新时保留，后续可用额度按新上限计算。夜间、晨间、本机补充、手动和 Windows 继续各自适用的规则。
 
