@@ -31,10 +31,16 @@ class FocusAccessibilityService : AccessibilityService() {
     private var lastStaleReport = 0L
     private var lostWindowPackage: String? = null
     private var lostWindowAt = 0L
+    private data class LauncherRecovery(val target: String, val at: Long, val homeAt: Long, val targetWindowAt: Long,
+                                        val allowLateEvidence: Boolean, val focusKey: String)
+    private var launcherRecovery: LauncherRecovery? = null
+    private var fullTargetWindowAt = 0L
+    private var lastFullLauncherAt = 0L
     private var pulse: ExecutionPulse? = null
     fun continuitySnapshot() = org.json.JSONObject().put("stale_events", staleEvents).put("max_event_delay_ms", maxEventDelay)
         .put("confirmation_after_system_ui", lastOrdinaryPackage?.let { ForegroundProbe.confirmedAt(it) > protectedAtWall } ?: false)
         .put("system_ui_partial", partialSystemUi).put("candidate_matches_previous", ForegroundProbe.observeCurrent(this) == lastOrdinaryPackage)
+        .put("launcher_recovery_pending", launcherRecovery != null)
         .put("settings_root_blocked", settingsBlocked(foreground)).put("settings_controls_resolved", SettingsEntryCatalog.entries(this).controls.isNotEmpty())
         .put("execution_foreground", IntegrationHooks.executionStatus()).put("overlay_attached", overlay?.isAttachedToWindow == true)
         .put("pulse", pulse?.snapshot() ?: org.json.JSONObject.NULL)
@@ -80,6 +86,7 @@ class FocusAccessibilityService : AccessibilityService() {
             if (eventNow - lastStaleReport > 5000) { lastStaleReport = eventNow; RuntimeJournal.record(this, "LATE_WINDOW_DROPPED", (eventNow - event.eventTime).coerceAtLeast(0)) }
             // Discard an out-of-order event without erasing newer fresh window evidence.
             if (WindowRecoveryPolicy.keepsNewerWindow(eventNow, event.eventTime, latestWindowTime)) return
+            launcherRecovery = null; fullTargetWindowAt = 0; lastFullLauncherAt = 0
             // An old target window is only a hint, never authority to attach an overlay.
             lostWindowPackage = pkg?.takeIf { it in store.blockedApps && !AppCatalog(this, store.isWhitelistSession).protected(it) }
             lostWindowAt = if (event.eventTime > 0 && event.eventTime <= eventNow)
@@ -91,6 +98,9 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         latestWindowTime = event.eventTime
         lostWindowPackage = null; lostWindowAt = 0
+        val windowWall = System.currentTimeMillis() - (eventNow - event.eventTime)
+        val catalog = AppCatalog(this, store.isWhitelistSession)
+        val launcher = pkg != null && catalog.isHome(pkg)
         // Only the public Activity component of the verified Settings package is read by UsageStats.
         if (SettingsEntryCatalog.isSettings(this, pkg)) ForegroundProbe.observeCurrent(this, force = true)
         // Only fixed roles/flags during a test; never persist package names, class names or UI text.
@@ -107,21 +117,43 @@ class FocusAccessibilityService : AccessibilityService() {
             } catch (_: Exception) { "UNRESOLVED" }
             store.log("WINDOW_${role}_${if (event.isFullScreen) "FULL" else "PARTIAL"}_${if (overlay != null) "COVERED" else "OPEN"}", SystemClock.uptimeMillis() - event.eventTime)
         }
-        // Usage evidence is enabled only for a bounded Lab test or an opted-in focus session.
-        // Full home events and all other protected/system windows still release immediately.
-        val auxiliaryLauncherEvent = try {
-            if (overlay != null && pkg != null && !event.isFullScreen && store.phase() == Phase.ACTIVE && AppCatalog(this, store.isWhitelistSession).isHome(pkg)) {
-                val decision = ForegroundProbe.decision(this, store.blockedApps)
-                store.log(decision)
-                decision == "ASSIST_TARGET_CONFIRMED"
-            } else false
-        } catch (_: Exception) { false }
-        if (auxiliaryLauncherEvent) {
-            store.log("LAUNCHER_AUXILIARY_EVENT_TARGET_STILL_RESUMED")
-            return
+        if (launcher && store.isWhitelistSession && store.phase() == Phase.ACTIVE && !store.paused && unlocked() && usageGranted(this)) {
+            val previous = lastOrdinaryPackage?.takeIf { it in store.blockedApps && !catalog.protected(it) }
+            val previousWindowAt = fullTargetWindowAt
+            val before = ForegroundProbe.observeCurrent(this)
+            val partialAfterTarget = previous != null && foreground == previous && overlay?.isAttachedToWindow == true &&
+                !event.isFullScreen && previousWindowAt > 0 && windowWall - previousWindowAt in 0..1000
+            val after = if (partialAfterTarget) ForegroundProbe.observeCurrent(this, force = true) else before
+            // Confirm the return from the last full launcher window using a fresh usage query.
+            // This covers both a previously cached resume and a newly delivered resume.
+            // Never ignore a full launcher event or a non-launcher protected window.
+            if (partialAfterTarget && previous == after &&
+                LauncherRecoveryPolicy.recentTargetResume(lastFullLauncherAt, previousWindowAt, windowWall, ForegroundProbe.resumedAt(previous!!))) {
+                store.log("LAUNCHER_RETURN_CONFIRMED_FRESH")
+                launcherRecovery = null
+                return
+            }
+            launcherRecovery = previous?.let {
+                LauncherRecovery(it, windowWall, lastFullLauncherAt, previousWindowAt,
+                    partialAfterTarget && before != it, store.focusKey)
+            }
+            if (event.isFullScreen) lastFullLauncherAt = windowWall
+            fullTargetWindowAt = 0
+        } else {
+            launcherRecovery = null
+            fullTargetWindowAt = if (event.isFullScreen && pkg != null && pkg in store.blockedApps &&
+                !catalog.protected(pkg)) windowWall else 0
+        }
+        if (!store.isWhitelistSession && launcher && !event.isFullScreen && overlay != null && store.phase() == Phase.ACTIVE) {
+            val assist = ForegroundProbe.decision(this, store.blockedApps)
+            store.log(assist)
+            if (assist == "ASSIST_TARGET_CONFIRMED") {
+                store.log("LAUNCHER_AUXILIARY_EVENT_TARGET_STILL_RESUMED")
+                return
+            }
         }
         partialSystemUi = pkg == "com.android.systemui" && !event.isFullScreen
-        protectedAtWall = if (partialSystemUi) System.currentTimeMillis() - (eventNow - event.eventTime) else 0
+        protectedAtWall = if (partialSystemUi) windowWall else 0
         if (pkg != null && pkg != packageName && (!AppCatalog(this, store.isWhitelistSession).protected(pkg) || settingsBlocked(pkg))) lastOrdinaryPackage = pkg
         foreground = pkg
         foregroundAt = SystemClock.elapsedRealtime()
@@ -146,6 +178,24 @@ class FocusAccessibilityService : AccessibilityService() {
         val observed = if (watch && unlocked()) ForegroundProbe.observeCurrent(this) else { ForegroundProbe.resetCurrent(); null }
         val phase = store.phase()
         IntegrationHooks.observeSleep(this,observed,foreground,unlocked(),overlay?.isAttachedToWindow==true)
+        launcherRecovery?.let { recovery ->
+            val wall = System.currentTimeMillis()
+            if (phase != Phase.ACTIVE || !store.isWhitelistSession || store.paused || !unlocked() ||
+                !usageGranted(this) || recovery.focusKey != store.focusKey || wall - recovery.at !in 0..5000 ||
+                (observed != null && observed != recovery.target && ForegroundProbe.resumedAt(observed) > recovery.at &&
+                    !AppCatalog(this, true).isHome(observed))) {
+                launcherRecovery = null
+            } else if (LauncherRecoveryPolicy.mayRestore(recovery.at, recovery.homeAt, recovery.targetWindowAt, recovery.allowLateEvidence,
+                    observed == recovery.target && observed in store.blockedApps && !AppCatalog(this, true).protected(recovery.target),
+                    ForegroundProbe.resumedAt(recovery.target), wall)) {
+                foreground = recovery.target
+                foregroundAt = SystemClock.elapsedRealtime()
+                lastOrdinaryPackage = recovery.target
+                partialSystemUi = false
+                launcherRecovery = null
+                RuntimeJournal.record(this, "FOREGROUND_RECONFIRMED_AFTER_LAUNCHER")
+            }
+        }
         if (observed != null && WindowRecoveryPolicy.mayReconfirm(phase == Phase.ACTIVE, store.paused,
                 unlocked(), foreground == null, observed == lostWindowPackage && observed in store.blockedApps &&
                     !AppCatalog(this, store.isWhitelistSession).protected(observed), lostWindowAt,
@@ -348,13 +398,13 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         // This callback interrupts feedback; it does not revoke the system permission.
         clearOverlay("系统打断了当前画面，等待下一次应用识别")
-        foreground = null; lostWindowPackage = null; lostWindowAt = 0; ForegroundProbe.resetCurrent()
+        foreground = null; lostWindowPackage = null; lostWindowAt = 0; launcherRecovery = null; fullTargetWindowAt = 0; lastFullLauncherAt = 0; ForegroundProbe.resetCurrent()
         if (::store.isInitialized) store.log("SERVICE_FEEDBACK_INTERRUPTED")
     }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         if (::store.isInitialized) store.stop("SERVICE_UNBOUND")
         shutdown(); return super.onUnbind(intent)
     }
-    private fun shutdown() { pulse?.stop(); pulse = null; IntegrationHooks.maintainExecution(this, false); EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastOrdinaryPackage = null; lostWindowPackage = null; lostWindowAt = 0; partialSystemUi = false; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
+    private fun shutdown() { pulse?.stop(); pulse = null; IntegrationHooks.maintainExecution(this, false); EnforcementHealth.reset(); handler.removeCallbacksAndMessages(null); clearOverlay(); if (live === this) reference.clear(); foreground = null; lastOrdinaryPackage = null; lostWindowPackage = null; lostWindowAt = 0; launcherRecovery = null; fullTargetWindowAt = 0; lastFullLauncherAt = 0; partialSystemUi = false; ForegroundProbe.resetCurrent(); lastExternalPackage = "服务已断开" }
     override fun onDestroy() { shutdown(); super.onDestroy() }
 }
