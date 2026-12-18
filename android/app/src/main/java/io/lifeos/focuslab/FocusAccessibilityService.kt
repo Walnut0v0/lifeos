@@ -48,6 +48,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private var overlay: View? = null
     private var overlayRing: FocusRingView? = null
     private var overlayAt = 0L
+    private var overlayWasAttached = false
     private var overlayWindowId = -1
     private var lastAction = 0L
     private var lastPhase = Phase.IDLE
@@ -121,7 +122,7 @@ class FocusAccessibilityService : AccessibilityService() {
             val previous = lastOrdinaryPackage?.takeIf { it in store.blockedApps && !catalog.protected(it) }
             val previousWindowAt = fullTargetWindowAt
             val before = ForegroundProbe.observeCurrent(this)
-            val partialAfterTarget = previous != null && foreground == previous && overlay?.isAttachedToWindow == true &&
+            val partialAfterTarget = previous != null && foreground == previous &&
                 !event.isFullScreen && previousWindowAt > 0 && windowWall - previousWindowAt in 0..1000
             val after = if (partialAfterTarget) ForegroundProbe.observeCurrent(this, force = true) else before
             // Confirm the return from the last full launcher window using a fresh usage query.
@@ -233,7 +234,12 @@ class FocusAccessibilityService : AccessibilityService() {
         if (SettingsEntryCatalog.isSettings(this, foreground) && !settingsBlocked(foreground)) clearOverlay("系统控制或未知设置页面保持放行")
         if (phase != Phase.ACTIVE) clearOverlay("计时已结束或测试已停止")
         else if (!unlocked()) clearOverlay("手机已锁屏或屏幕已关闭，已让出画面")
-        else if (overlay?.isAttachedToWindow == false) clearOverlay("系统已移除覆盖层窗口，计时仍在继续")
+        else overlay?.let { view ->
+            if (OverlayAttachmentPolicy.shouldDiscard(view.isAttachedToWindow, overlayWasAttached, overlayAt, SystemClock.elapsedRealtime())) {
+                RuntimeJournal.record(this, if (overlayWasAttached) "OVERLAY_DETACHED_AFTER_ATTACH" else "OVERLAY_ATTACH_TIMEOUT")
+                clearOverlay("系统未保留覆盖层窗口，等待重新确认前台")
+            }
+        }
         EnforcementHealth.sample(unlocked(), observed != null && observed == foreground && ((observed !in store.blockedApps && !settingsBlocked(observed)) || overlay?.isAttachedToWindow == true))
         overlayRing?.refresh()
         pulse?.stage = "WIDGET"
@@ -286,7 +292,11 @@ class FocusAccessibilityService : AccessibilityService() {
                 store.log(if (success) "HOME_REQUEST_ACCEPTED" else "HOME_REQUEST_FAILED", eventAt?.let { SystemClock.uptimeMillis() - it })
                 if (!success) store.stop("HOME_FAIL_OPEN")
             }
-            "OVERLAY" -> { showOverlay(); EnforcementHealth.decision("OVERLAY_ATTACHED"); store.log("OVERLAY_ATTACHED", eventAt?.let { SystemClock.uptimeMillis() - it }) }
+            "OVERLAY" -> {
+                EnforcementHealth.decision("OVERLAY_REQUESTED")
+                store.log("OVERLAY_REQUESTED", eventAt?.let { SystemClock.uptimeMillis() - it })
+                showOverlay()
+            }
             "DETECT" -> Unit
             else -> store.stop("MODE_INVALID")
         }
@@ -364,10 +374,28 @@ class FocusAccessibilityService : AccessibilityService() {
                 addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
         } else ScrollView(this).apply { isFillViewport = true; addView(layout) }
-        getSystemService(WindowManager::class.java).addView(content, params)
-        overlay = content; overlayAt = SystemClock.elapsedRealtime()
-        refreshOverlayWindowId()
-        store.overlayStatus = "覆盖层已显示；若画面消失后仍显示此提示，需进一步检查系统窗口行为"
+        overlay = content
+        overlayAt = SystemClock.elapsedRealtime()
+        overlayWasAttached = false
+        content.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                if (overlay !== view) return
+                overlayWasAttached = true
+                runCatching { refreshOverlayWindowId() }
+                EnforcementHealth.decision("OVERLAY_ATTACHED")
+                store.log("OVERLAY_ATTACHED")
+                store.overlayStatus = "覆盖层已附着"
+            }
+            override fun onViewDetachedFromWindow(view: View) {
+                // The next reconciliation verifies the currently owned View and releases it.
+            }
+        })
+        try {
+            getSystemService(WindowManager::class.java).addView(content, params)
+        } catch (error: Exception) {
+            clearOverlay("覆盖层添加失败")
+            throw error
+        }
     }
     private fun refreshOverlayWindowId() {
         val content = overlay?.takeIf { it.isAttachedToWindow } ?: return
@@ -386,10 +414,12 @@ class FocusAccessibilityService : AccessibilityService() {
     }
     fun clearOverlay(reason: String = "测试已停止或配置已重置") {
         if (overlay == null) return
-        overlay?.let { try { getSystemService(WindowManager::class.java).removeViewImmediate(it) } catch (_: Exception) { } }
+        val previous = overlay
         overlay = null
+        previous?.let { try { getSystemService(WindowManager::class.java).removeViewImmediate(it) } catch (_: Exception) { } }
         overlayRing = null
         overlayWindowId = -1
+        overlayWasAttached = false
         if (::store.isInitialized) {
             store.overlayStatus = reason
             store.log("OVERLAY_REMOVED")
