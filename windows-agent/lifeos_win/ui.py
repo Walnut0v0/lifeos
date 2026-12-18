@@ -58,6 +58,8 @@ def main():
             except Exception:state={}
             status.set('后台调度正在运行' if running else '后台调度未运行')
             mode={'focus':'当前是专注时段','free':'当前是自由时段','invalid':'计划未就绪或已过期'}.get(state.get('desired'),'正在核对计划')
+            if state.get('desired') == 'focus':
+                mode = {'SLEEP': '当前是睡眠模式', 'MORNING': '当前是晨间模式'}.get(state.get('supervision_reason'), mode)
             if state.get('clock_hold'):
                 mode='系统时间有变化，暂不发新指令。\n联网校时并同步日程后自动恢复。'
             elif state.get('reason')=='TAIL_GAP_UNDER_ONE_MINUTE':

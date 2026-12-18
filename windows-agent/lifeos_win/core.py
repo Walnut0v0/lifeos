@@ -57,38 +57,83 @@ def accept(old, new):
     return copy.deepcopy(new)
 
 
-def decision(plan, now, mapping, known_modes):
+def default_supervision(now, tasks):
+    """Match the phone's local night and morning boundaries in the supported UTC+8 zones."""
+    zone = dt.timezone(dt.timedelta(hours=8))
+    today = dt.datetime.fromtimestamp(now, zone).date()
+    def at(day, hour, minute=0):
+        return dt.datetime.combine(day, dt.time(hour, minute), zone).timestamp()
+    tomorrow = today + dt.timedelta(days=1)
+    morning = at(today, 6)
+    # Every night starts no later than midnight; Monday/Wednesday start before midnight.
+    if now < morning:
+        return {'desired': 'focus', 'end': morning, 'reason': 'SLEEP'}
+    if today.weekday() in (0, 2) and now >= at(today, 23, 15):
+        return {'desired': 'focus', 'end': at(tomorrow, 6), 'reason': 'SLEEP'}
+    first = min((max(morning, instant(t['start_at'])) for t in tasks
+                 if t['focus_mode'] in ('focus', 'free') and
+                 instant(t['end_at']) > morning and instant(t['start_at']) < at(tomorrow, 0)),
+                default=at(today, 12))
+    if now < first:
+        return {'desired': 'focus', 'end': first, 'reason': 'MORNING'}
+    return {'desired': 'free', 'reason': 'GAP'}
+
+
+def decision(plan, now, mapping, known_modes, *, sleep_supervision=False):
     if not plan:
-        return {'desired': 'invalid', 'reason': 'NO_PLAN'}
-    if now < instant(plan['generated_at'])-300 or now >= instant(plan['valid_until']):
+        return default_supervision(now, ()) if sleep_supervision else {'desired': 'invalid', 'reason': 'NO_PLAN'}
+    if now < instant(plan['generated_at'])-300:
         return {'desired': 'invalid', 'reason': 'EXPIRED_OR_CLOCK'}
-    holidays = plan.get('sleep_supervision', {}).get('holidays', [])
+    if now >= instant(plan['valid_until']):
+        return default_supervision(now, ()) if sleep_supervision else {'desired': 'invalid', 'reason': 'EXPIRED_OR_CLOCK'}
+    exceptions = plan.get('sleep_supervision', {})
+    holidays = exceptions.get('holidays', [])
     if any(instant(x['start_at']) <= now < instant(x['end_at']) for x in holidays):
         return {'desired': 'free', 'reason': 'HOLIDAY'}
     for task in plan['tasks']:
         if instant(task['start_at']) <= now < instant(task['end_at']):
             mode = task['focus_mode']
             if mode == 'free':
-                return {'desired': 'free', 'reason': 'FREE'}
+                if not sleep_supervision:
+                    return {'desired': 'free', 'reason': 'FREE'}
+                # An explicit free task ends morning supervision, not the night's sleep rule.
+                break
             if mode not in known_modes or mapping.get(mode) is not True:
                 return {'desired': 'invalid', 'reason': 'UNMAPPED_OR_UNKNOWN_MODE'}
             end = min(instant(task['end_at']), instant(plan['valid_until']))
             end = min([end] + [instant(x['start_at']) for x in holidays if instant(x['start_at']) > now])
             return {'desired': 'focus', 'end': end, 'reason': 'TASK'}
+    if sleep_supervision:
+        overnight = exceptions.get('overnight_exemptions', [])
+        if any(instant(x['start_at']) <= now < instant(x['end_at']) for x in overnight):
+            return {'desired': 'free', 'reason': 'OVERNIGHT_EXEMPT'}
+        fallback = default_supervision(now, plan['tasks'])
+        if fallback['desired'] == 'focus':
+            # Re-evaluate on explicit focus/unknown tasks, exceptions, and snapshot expiry.
+            boundaries = [instant(plan['valid_until']), fallback['end']]
+            boundaries.extend(instant(x['start_at']) for x in holidays + overnight + plan['tasks']
+                              if instant(x['start_at']) > now)
+            fallback['end'] = min(boundaries)
+        elif any(t['focus_mode'] == 'free' and instant(t['start_at']) <= now < instant(t['end_at'])
+                 for t in plan['tasks']):
+            fallback['reason'] = 'FREE'
+        return fallback
     return {'desired': 'free', 'reason': 'GAP'}
 
 
 class Engine:
     """Persist the intent before native dispatch. Never treat exit code as verification."""
-    def __init__(self, state, persist, adapter, mapping, known_modes):
+    def __init__(self, state, persist, adapter, mapping, known_modes, *, sleep_supervision=False):
         self.state, self.persist, self.adapter = state, persist, adapter
         self.mapping, self.known = mapping, known_modes
+        self.sleep_supervision = sleep_supervision
 
     def tick(self, plan, now, mono, *, server_time=None):
         s = self.state
         s.setdefault('last_verified_at', None)
-        d = decision(plan, now, self.mapping, self.known)
-        s.update(desired=d['desired'], reason=d['reason'], revision=plan['revision'] if plan else 0)
+        d = decision(plan, now, self.mapping, self.known, sleep_supervision=self.sleep_supervision)
+        s.update(desired=d['desired'], reason=d['reason'], revision=plan['revision'] if plan else 0,
+                 supervision_reason=d['reason'])
         if 'wall' in s and (mono < s['mono'] or abs((now-s['wall'])-(mono-s['mono'])) > 5):
             if mono < s['mono']:
                 # Unconfirmed reboot. Never carry an old uptime deadline into a new boot.

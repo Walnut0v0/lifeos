@@ -27,6 +27,7 @@ def main():
     args = parser.parse_args()
     home = args.home
     cfg = read(home/'config.json', {})
+    supervise_sleep = cfg.get('sleep_supervision_enabled') is True
     configure_proxy(cfg.get('proxy_url'))
     exe = cfg.get('exe', r'C:\Program Files\Cold Turkey\Cold Turkey Blocker.exe')
     if args.action == 'doctor':
@@ -34,7 +35,7 @@ def main():
         return
     if args.action == 'dry-run':
         plan = validate(read(args.plan or home/'cache.json')['plan'] if not args.plan else read(args.plan))
-        print(json.dumps(dict(decision(plan, instant(args.at) if args.at else time.time(), cfg.get('mapping', {}), {'focus', 'free'} | set(cfg.get('known_modes', []))),
+        print(json.dumps(dict(decision(plan, instant(args.at) if args.at else time.time(), cfg.get('mapping', {}), {'focus', 'free'} | set(cfg.get('known_modes', [])), sleep_supervision=supervise_sleep),
                               revision=plan['revision'], max_lock_minutes=30, observed='unknown'), ensure_ascii=False))
         return
     if args.action == 'login':
@@ -73,7 +74,8 @@ def main():
         if signature is not None:
             atomic(home/'state.json',state)
             atomic(home/'boot.json',{'signature':signature})
-        engine = Engine(state, lambda s: atomic(home/'state.json', s), native, cfg['mapping'], known)
+        engine = Engine(state, lambda s: atomic(home/'state.json', s), native, cfg['mapping'], known,
+                        sleep_supervision=supervise_sleep)
         poll, failures, displayed = 0, 0, None
         last_credential_stamp = None
         try:
