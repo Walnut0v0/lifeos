@@ -64,6 +64,7 @@ class FocusAccessibilityService : AccessibilityService() {
     }
     override fun onServiceConnected() {
         reference = java.lang.ref.WeakReference(this); store = LabStore(this)
+        IntegrationHooks.primaryConnected(this)
         pulse?.stop(); pulse = ExecutionPulse(this)
         store.log("SERVICE_CONNECTED")
         try { store.reschedule() } catch (_: Exception) { store.stop("CONNECT_FAULT") }

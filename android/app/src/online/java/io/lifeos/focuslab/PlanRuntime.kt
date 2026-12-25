@@ -11,6 +11,8 @@ object PlanRuntime {
     private var lastTick = 0L
     private var registeredAt = -1L
     private var lastRecognition: RecognitionStatus? = null
+    var needsAttention = false
+        private set
     fun tick(context: Context) {
         val elapsed = SystemClock.elapsedRealtime()
         if (elapsed - lastTick < 1000) return
@@ -31,6 +33,10 @@ object PlanRuntime {
     private fun currentDecision(context:Context,plan:ScheduleSnapshot?,now:Long):ScheduleDecision {
         val original=ScheduleEngine.resolve(plan,now)
         val sleep=SleepRuntime.decision(context,plan,now)
+        if (sleep.mode == SleepMode.NIGHT && SleepRuntime.error.isEmpty() &&
+            SleepRuntime.state?.nightStart != sleep.night?.start && FocusAccessibilityService.live == null) {
+            SleepRuntime.sample(context, null, null, false, false)
+        }
         val task=when {
             sleep.mode in setOf(SleepMode.HOLIDAY,SleepMode.OVERNIGHT_EXEMPT) -> null
             original.task!=null || original.unknownMode -> original.task
@@ -90,7 +96,9 @@ object PlanRuntime {
             val recognition = RecognitionStatus.resolve(live,
                 if (!live && selected != null) FocusPermissions.accessibilitySetting(context) else null,
                 live && usageGranted(context), plans.prefs.contains("prepared_managed"))
-            val connected = recognition == RecognitionStatus.READY
+            val primary = recognition == RecognitionStatus.READY
+            val backup = BackupFocusService.update(context, selected, recognition, plans.prefs.contains("prepared_managed"))
+            val connected = primary || backup
             if (selected == null) lastRecognition = null
             else if (recognition != lastRecognition) {
                 RuntimeJournal.record(context, "RECOGNITION_" + recognition.name)
@@ -103,9 +111,11 @@ object PlanRuntime {
                     store.applyPlannedTask(selected, managed)
                 } else store.updateManagedApps(managed)
             } else if (session?.planned == true) store.stop(if (selected != null && !connected) "PLAN_PERMISSION_LOST" else "PLAN_BOUNDARY")
-            if (selected != null && connected && !selected.id.startsWith("__sleep__:")) FocusArrival.reconcile(context)
+            if (selected != null && primary && !selected.id.startsWith("__sleep__:")) FocusArrival.reconcile(context)
             if(selected?.id?.startsWith("__sleep__:")==true && connected)SleepRuntime.arrive(context)
             val status = when {
+                backup && store.paused -> "本段暂停中 · 请恢复无障碍"
+                backup -> "备用悬浮窗运行中 · 请恢复无障碍"
                 selected != null && !connected -> recognition.hint
                 selected?.id?.startsWith("__sleep__:")==true && connected -> selected.title+" · 已按本机规则进入"
                 selected?.let(LocalFocusPolicy::isLocal) == true && connected -> if (store.paused) "本机补充专注暂停中，仍不可编辑" else "正在执行本机补充专注"
@@ -122,8 +132,13 @@ object PlanRuntime {
                 else -> "当前自由时段"
             }
             if (plans.prefs.getString("execution_status", "") != status) plans.prefs.edit().putString("execution_status", status).apply()
+            val review = selected != null && !primary
+            if (review != needsAttention) {
+                needsAttention = review
+                FocusWidgetProvider.update(context)
+            }
             PlanStatusNotice.update(context, plans.armed || selected != null || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true,
-                store.phase() == Phase.ACTIVE, status, selected?.let { recognition }, selected?.end ?: 0L)
+                store.phase() == Phase.ACTIVE && !backup, status, selected?.let { recognition }, selected?.end ?: 0L)
             val boundary = if (plans.armed || SleepRuntime.enabled(context) || plan?.tasks?.any(LocalFocusPolicy::isLocal) == true) decision.nextBoundary else null
             val trigger = boundary ?: 0L
             if (trigger != registeredAt || forceAlarm) {

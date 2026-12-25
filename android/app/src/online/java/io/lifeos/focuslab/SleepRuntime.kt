@@ -114,7 +114,8 @@ object SleepRuntime {
                     if(reminderPosted) { app.getSystemService(NotificationManager::class.java).cancel(940);reminderPosted=false }
                     previousElapsed=0;publishPermits(at,boot);return@execute
                 }
-                var next=SleepBudget.open(state,d.night!!.start)
+                val newNight = state?.nightStart != d.night!!.start
+                var next=SleepBudget.open(state,d.night.start)
                 next=SleepBudget.expire(next,at,boot)
                 if(previousElapsed>0 && previousNight==next.nightStart && previousBoot==boot) {
                     val delta=at-previousElapsed
@@ -126,6 +127,7 @@ object SleepRuntime {
                 if(SleepBudget.reminderDue(next)) { next=SleepBudget.acknowledgeReminder(next);ledger!!.write(next);state=next;notifyReminder(app,next.nightStart) }
                 if(next!=state) { ledger!!.write(next);state=next }
                 publishPermits(at,boot)
+                if (newNight && FocusAccessibilityService.live == null) main.post { PlanRuntime.reconcile(app) }
             } catch (_:Exception) { error="睡眠额度暂时无法安全保存，已放行，请打开应用检查" }
             finally { pending.set(false) }
         }

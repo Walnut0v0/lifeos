@@ -41,14 +41,22 @@ class FocusWidgetProvider : AppWidgetProvider() {
                 val active = store.phase() == Phase.ACTIVE && store.isWhitelistSession
                 val session = store.session()?.takeIf { active }
                 val views = RemoteViews(context.packageName, R.layout.focus_widget)
-                views.setTextViewText(R.id.widget_status, if (store.paused) "本段暂停中" else if (active) "正在专注" else "今日安排")
+                val needsReview = IntegrationHooks.attentionNeeded()
+                views.setTextViewText(R.id.widget_status, when {
+                    needsReview -> "识别权限待恢复"
+                    store.paused -> "本段暂停中"
+                    active -> "正在专注"
+                    else -> "今日安排"
+                })
                 views.setTextViewText(R.id.widget_range, session?.let { FocusPresentation.range(it.start, it.end) } ?: "打开 LifeOS")
                 views.setTextViewText(R.id.widget_hint, IntegrationHooks.widgetHint(context))
-                views.setTextViewText(R.id.widget_open, if (active) "打开白名单  ›" else "查看今日安排  ›")
+                views.setTextViewText(R.id.widget_open, if (needsReview) "检查权限  ›" else if (active) "打开白名单  ›" else "查看今日安排  ›")
                 val open = PendingIntent.getActivity(context, 90, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val allowed = PendingIntent.getActivity(context, 91, Intent(context, MainActivity::class.java).putExtra("open_allowed_apps", true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                views.setOnClickPendingIntent(R.id.widget_root, open)
-                views.setOnClickPendingIntent(R.id.widget_open, if (active) allowed else open)
+                val review = PendingIntent.getActivity(context, 92, Intent(context, MainActivity::class.java)
+                    .putExtra("review_permissions", true), PendingIntent.FLAG_IMMUTABLE)
+                views.setOnClickPendingIntent(R.id.widget_root, if (needsReview) review else open)
+                views.setOnClickPendingIntent(R.id.widget_open, if (needsReview) review else if (active) allowed else open)
                 val progress = session?.let { FocusPresentation.progress(it.duration, store.focusRemainingMillis()) } ?: 0f
                 val ring = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f; strokeCap = Paint.Cap.ROUND }

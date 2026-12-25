@@ -79,6 +79,7 @@ object IntegrationHooks {
     }
     fun resume(context: Context) {
         initialize(context)
+        if (context is Activity) BackupFocusService.onActivityResumed()
         refreshCatalog(context)
         PlanRuntime.reconcile(context, true)
         requestSync(context, ChangeAccess.returned())
@@ -89,10 +90,13 @@ object IntegrationHooks {
     }
     fun system(context: Context, action: String?) {
         initialize(context)
+        if (FocusAccessibilityService.live == null && SleepRuntime.installedApps.isEmpty() &&
+            SleepRuntime.decision(context).mode == SleepMode.NIGHT) refreshCatalog(context)
         PlanRuntime.reconcile(context, true)
         if (action != "PLAN_BOUNDARY" && action != "START" && action != "END") requestSync(context)
     }
     fun stopping(context: Context, code: String, planned: Boolean) {
+        if (code != "PLAN_REVISED") BackupFocusService.stop()
         ExecutionGuard.cancel(context)
         FocusExecution.end(FocusAccessibilityService.live)
         PlanRuntime.stopping(context, code, planned)
@@ -107,9 +111,16 @@ object IntegrationHooks {
         if (active) ExecutionGuard.update(service) else ExecutionGuard.cancel(service)
     }
     fun executionStatus() = FocusExecution.status
+    fun primaryConnected(context: Context) {
+        BackupFocusService.stop()
+        PlanRuntime.reconcile(context)
+    }
+    fun backupEnabled(context: Context) = PlanStore(context).prefs.getBoolean("backup_overlay", true)
+    fun attentionNeeded() = PlanRuntime.needsAttention
     fun allows(context: Context, packageName: String) = ChangeAccess.allows(packageName)
     fun focusVisible(context: Context) = FocusArrival.visible(context)
     fun widgetHint(context: Context): String {
+        if (attentionNeeded()) return "点此检查应用识别权限"
         val now = System.currentTimeMillis()
         val plan = PlanRuntime.effectivePlan(context) ?: return "尚未同步安排"
         if (ScheduleEngine.resolve(plan, now).expired) return "计划已过期，请打开应用更新"

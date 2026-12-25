@@ -217,11 +217,18 @@ class LabStore(val context: Context) {
     fun focusNotification(): Notification {
         val n = context.getSystemService(NotificationManager::class.java)
         n.createNotificationChannel(NotificationChannel("lab", "专注状态与测试", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val review = isWhitelistSession && !paused && FocusAccessibilityService.live == null
+        val intent = Intent(context, MainActivity::class.java).putExtra("review_permissions", review)
+        val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getBroadcast(context, 3, Intent(context, ScheduleReceiver::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(context, "lab").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(if (paused) "本段暂停中" else if (isWhitelistSession) "正在专注 · ${session()?.let { FocusPresentation.range(it.start, it.end) }.orEmpty()}" else "LifeOS 测试已配置")
-            .setContentText(if (paused) "暂停结束自动继续；点此可提前继续或申请结束" else if (isWhitelistSession) "专注管控运行中 · 点此返回白名单与暂停入口" else "可随时打开应用或点击停止解除测试")
+            .setContentText(when {
+                paused -> "暂停结束自动继续；点此可提前继续或申请结束"
+                review -> "应用识别未连接 · 点此检查权限"
+                isWhitelistSession -> "专注管控运行中 · 点此返回白名单与暂停入口"
+                else -> "可随时打开应用或点击停止解除测试"
+            })
             .setOngoing(isWhitelistSession).setOnlyAlertOnce(true).setAutoCancel(false)
             .setContentIntent(open).apply { if (!isWhitelistSession) addAction(Notification.Action.Builder(null, "停止所有测试", stop).build()) }.build()
     }

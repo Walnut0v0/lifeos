@@ -91,6 +91,20 @@ class OnlineActivity : ComponentActivity() {
                 Text("按已缓存的LifeOS计划自动执行（本机补充段保存后自动启用）")
             }
             Text("到点按绝对时间执行；锁屏不点亮屏幕，解锁重新判断。专注期间连接配置与自动执行开关暂不可更改；可从专注页暂停或申请结束。理由结束后本段不会自动重启。")
+            Row {
+                Checkbox(IntegrationHooks.backupEnabled(this@OnlineActivity), { checked ->
+                    setting("backup_overlay", checked)
+                    PlanRuntime.reconcile(this@OnlineActivity)
+                })
+                Text("无障碍断开时使用备用悬浮窗")
+            }
+            Text("需要使用情况访问、悬浮窗和通知权限。仅在能确认普通应用时启用，暂停、锁屏和系统控制页面会让出画面。")
+            TextButton(onClick = {
+                val channel = android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "permission_recovery")
+                runCatching { startActivity(channel) }.onFailure { message = "请在系统通知设置中检查专注权限恢复提醒" }
+            }) { Text("检查权限恢复提醒的横幅设置") }
             if (plans.prefs.getString("suppressed_task", "").orEmpty().isNotEmpty()) TextButton(onClick = {
                 plans.prefs.edit().remove("suppressed_task").remove("recovery_key").remove("recovery_attempts").remove("recovery_due").commit(); PlanRuntime.reconcile(this@OnlineActivity, true); revision++
             }) { Text("恢复本段计划执行") }

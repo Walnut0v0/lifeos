@@ -39,15 +39,15 @@ object PlanStatusNotice {
             return
         }
         manager.createNotificationChannel(NotificationChannel(STATUS, "自动计划运行状态", NotificationManager.IMPORTANCE_LOW))
-        val alert = missing && manager.getNotificationChannel(STATUS)?.importance != NotificationManager.IMPORTANCE_NONE
+        val alert = missing
         if (alert) manager.createNotificationChannel(NotificationChannel(REMINDER, "专注权限恢复提醒", NotificationManager.IMPORTANCE_HIGH))
         val intent = Intent(context, MainActivity::class.java)
         if (alert) intent.putExtra("review_permissions", true)
         val id = if (alert) REMINDER_ID else STATUS_ID
         val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE)
         val title = when {
-            alert -> "专注未生效，点此恢复权限"
-            unavailable -> "LifeOS 暂未拦截"
+            alert -> "专注权限待恢复，点此检查"
+            unavailable -> "LifeOS · 请检查应用识别状态"
             else -> "LifeOS 自动计划已开启"
         }
         val notice = Notification.Builder(context, if (alert) REMINDER else STATUS)

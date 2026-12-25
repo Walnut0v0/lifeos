@@ -23,6 +23,9 @@ object IntegrationHooks {
     fun system(context: Context, action: String?) = Unit
     fun maintainExecution(service: FocusAccessibilityService, active: Boolean) = Unit
     fun executionStatus() = "OFFLINE_LAB"
+    fun primaryConnected(context: Context) = Unit
+    fun backupEnabled(context: Context) = false
+    fun attentionNeeded() = false
     fun stopping(context: Context, code: String, planned: Boolean) = Unit
     fun allows(context: Context, packageName: String): Boolean = false
     fun debug(context: Context, intent: Intent): String? = null

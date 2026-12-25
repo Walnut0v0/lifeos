@@ -6,6 +6,10 @@
     <application android:usesCleartextTraffic="false">
         <receiver android:name=".ExecutionGuardReceiver" android:exported="false" />
         <receiver android:name=".SleepActionReceiver" android:exported="false" />
+        <service android:name=".BackupFocusService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Temporary focus overlay during user-enabled planned focus while the app recognition service is disconnected. Uses foreground activity events and a visible notification." />
+        </service>
         <service android:name=".SleepNotificationListener" android:label="LifeOS 新消息核对" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
